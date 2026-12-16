@@ -35,6 +35,6 @@
 ---
 
 ## Exact Next 3 Tasks
-1. **Reload Extension & Test Single-Attachment Gmail:** Click Reload in `chrome://extensions`, test `⚡ Send + Download Folder` on an email with only 1 PDF attachment, and confirm it downloads cleanly into `Downloads/insurance_cases_v4/`.
-2. **Collect New Dec 15+ IRDAI PDFs (Tata AIG, Bajaj, Go Digit):** As soon as real new-format policy PDFs arrive in Gmail, inspect their exact `pdftotext` output (`Section I/II/III/IV` + CIS pages) and update extractor rules so `Section 1-3 → TP` and `Section 4 + Add-On + Inspection → OD`.
-3. **Run Post-Regex Verification:** Whenever any new insurer regex is added, run `./venv/bin/python test_system.py` + `./venv/bin/python test_accuracy.py` + cached baseline check to ensure 0 regressions on existing 180+ formats.
+1. **Mail Cheque Fuzzy Keyword → Force `CHEQUE` (`mail_parser.py`):** Detect spelling variations (`cheque`, `cheq`, `chq`, `check`, `chque`, etc.) in mail subject/body and force `payment_mode = "CHEQUE"` reliably.
+2. **Dynamic Switch PDF Fix (`routes/case_routes.py` + `static/js/`):** Fix switching to another PDF inside a case on Workstation so it actually switches, dynamically promotes that PDF as the main policy PDF (updating fields, `Open PDF`, and portal upload).
+3. **Crash/Browser-Close Auto-Save & Restore (`session_manager.py` + `session_db.py` + `api.js`):** Persist every manual edit/selection immediately and auto-restore the full active session (with edits) if the browser closes or refreshes accidentally.
