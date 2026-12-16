@@ -147,14 +147,22 @@ def validate_case(fields, tpa_code="", policy_type="Fresh", mail_conflicts=None,
         if od is not None and tp is not None and net is not None:
             if abs((od + tp) - net) > max(tol, 3.0):
                 errors.append(f"OD ({int(od)}) + TP ({int(tp)}) = {int(od + tp)} != Net ({int(net)})")
-    elif "sa tp" in sp_low:
+    elif "sa tp" in sp_low or "liability" in sp_low or "tp only" in sp_low:
         if od is not None and od > 0:
             errors.append(f"SA TP policy should not have OD ({int(od)})")
+        if tp is None or tp <= 0:
+            errors.append("SA TP policy missing TP premium")
+        elif net is not None and abs(tp - net) > max(tol, 2.0):
+            errors.append(f"SA TP: TP ({int(tp)}) != Net ({int(net)})")
     elif fields.get("od_tp_saod_conflict"):
         errors.append("OD & TP both present — it's NOT SA OD (marked Pending, verify Package vs SA OD)")
     elif "sa od" in sp_low:
         if tp is not None and tp > 0:
             errors.append(f"SA OD policy should not have TP ({int(tp)})")
+        if od is None or od <= 0:
+            errors.append("SA OD policy missing OD premium")
+        elif net is not None and abs(od - net) > max(tol, 2.0):
+            errors.append(f"SA OD: OD ({int(od)}) != Net ({int(net)})")
 
     co_match = None
     if mail_co is not None and comm is not None:
@@ -211,8 +219,8 @@ def validate_case(fields, tpa_code="", policy_type="Fresh", mail_conflicts=None,
                 warnings.append("Missing Chassis No (needed for mineinsu.com)")
 
         idv = _to_num(fields.get("sum_idv"))
-        if "sa tp" in sp_low:
-            if idv is None or idv != 0:
+        if "sa tp" in sp_low or "liability" in sp_low or "tp only" in sp_low:
+            if idv is not None and idv > 0:
                 warnings.append("SA TP policy should have IDV = 0")
         else:
             if idv is None or idv <= 0:

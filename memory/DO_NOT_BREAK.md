@@ -21,7 +21,7 @@
 2. **Commissionable Premium (`COMM PRE`) Rules (`core/comm_rules.py`):**
    - `Motor - 4w Package` → **OD**
    - `Motor - 2w Package`, `SA OD`, `SA TP`, `Commercial (CV)`, `SME`, `Health` → **Net Premium**
-3. **TP Policy IDV Rule:** For TP policies, **Excel Column `AG` (`IDV`) MUST be blank `""`**, while **`mineinsu.com` Page 2 receives `"0"`**.
+3. **TP Policy IDV & Math Rule:** For `SA TP` / `Liability` / `TP Only` policies, **Excel Column `AG` (`IDV`) MUST be blank `""`**, **`mineinsu.com` Page 2 receives `"0"`**, `IDV = ""` or `0` must NOT trigger a warning (nor false yellow edit highlight), and **`TP == Net`** (`OD = 0`) is strictly enforced even when `Net == Mail CO`.
 4. **Package NCB Zero Rule (`core/mis_builder.py`):** For Motor/Commercial **Package** policies, if NCB is blank, `"NO NCB"`, `"NIL"`, or `"NA"`, store `"0"` (never leave blank).
 5. **All 2W Vehicles on `mineinsu.com`:** Always map to **`Two Wheeler Package` / `Two Wheeler - Only OD` / `Two Wheeler - Only TP`** — **never** select `Bike Package` / `Bike Liability`. Honda 2W maps to **`HONDA SCOOTER`**.
 6. **Health Member & Product Rules:**

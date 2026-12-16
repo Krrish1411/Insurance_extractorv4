@@ -2,6 +2,12 @@
 
 *(Keep only the latest 10 entries; newest at top.)*
 
+## 2026-12-16 (6) — Live CO Badge Sync, SA TP Rules & Classic/Pro Layout Split
+- **Validation (`core/validator.py`):** Allowed `IDV = ""` or `0` on `SA TP` / `Liability` / `TP Only` policies without false warning (warns only if `IDV > 0`); added strict `TP == Net` (and `SA OD` `OD == Net`) error checks so `Net == CO` without `TP == Net` triggers a red error.
+- **Classic vs Pro Layout (`static/js/card_renderer.js`, `static/css/workstation.css`):** Restored the compact flat `.card-fields-grid` in **Classic** mode and moved the 4-section grouped workspace (`ws-sections`) into **Pro** mode.
+- **Live Sync (`static/js/card_renderer.js`, `static/js/workstation.js`, `static/js/api.js`, `static/js/modals.js`):** Fixed stale `Mail CO ≠ COMM PRE` badge in Section 3 header after editing/resetting fields or toggling `Accept CO Diff`, prevented false yellow highlight on untouched `SA TP` `IDV = 0`, and synced `Extraction Health` metrics live on every edit/reset.
+- **Verification:** `py_compile`, `node --check`, `VALIDATOR_NEW_RULES_PASS`, `test_system.py` (11/11 PASS), `test_accuracy.py` (12/12 PASS).
+
 ## 2026-12-16 (5) — Extension 2-Column Pill Switch Grid & 5-Tab Horizontal Stepper
 - **Extension Popup (`extension/popup.html`):** Replaced plain vertical checkboxes with a sleek 2-column grid of real pill toggle switches (blue ON / slate OFF).
 - **Floating Dock (`extension/styles.css`, `extension/mineinsu_content.js`):** Fixed `.ins-step-tabs` from 4 columns to 5 columns with crisp labels (`Client | Page 1 | Page 2 | Docs | Top 50`) so all 5 steps sit on one horizontal row.
@@ -39,6 +45,3 @@
 
 ## 2026-12-04 — Gmail Read-Only Unique-ID Audit & Audit Filters
 - **Unique-ID Audit (`extension/gmail/audit.js`):** Built fast read-only Gmail `view=pt` audit modal with local cache, custom date range, Inbox/All Mail scope, `INWARD SHEET` / `ALREADY DONE` skip logic, and sender identity filtering (ignores incoming mail numbers/CO amounts).
-
-## 2026-11-27 to 2026-12-03 — v3/v4 Pro Workstation & Extension Foundation
-- **End-to-End Pipeline:** Built Flask `:5052` Workstation, Chrome MV3 Extension (Gmail + `mineinsu.com`), `policy_selector.py`, `mail_parser.py`, `validator.py`, `excel_writer.py`, `learning_engine.py`, `benchmark_engine.py`, and regression test suites (`test_system.py`, `test_accuracy.py`).

@@ -592,7 +592,10 @@ async function syncFieldBackend(fileId, key, val) {
       if (prevEl) prevEl.innerHTML = renderRowPreview(p);
       const valEl = document.getElementById(`val-banner-${fileId}`);
       if (valEl) valEl.innerHTML = renderValidationBanner(p);
+      if (typeof refreshCoBadgeAndCell === 'function') refreshCoBadgeAndCell(p);
       refreshPortalUiForCard(fileId);
+      if (typeof updateDashboardMetrics === 'function') updateDashboardMetrics();
+      if (typeof renderProSidebars === 'function') renderProSidebars();
     }
   } catch (e) {
     console.error("Field sync error:", e);

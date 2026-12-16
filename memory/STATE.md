@@ -17,6 +17,7 @@
 - ✅ Finalized agency rule (`OD + TP == Net` restored: `Section 1-3 → TP`, `Section 4 + Add-On + Inspection → OD`).
 - ✅ Added Gmail single-attachment download fallback (`extension/gmail_content.js`).
 - ✅ Full-screen 4-section grouped Workstation UI & polished Extension popup/dock (backup: `backups/before_UI_changes.tar.gz` + Git tag `before-UI-changes`).
+- ✅ Classic/Pro layout split restored (old compact flat grid in **Classic**, 4-section grouped workspace in **Pro**) + live CO badge / Extraction Health sync + `SA TP` `IDV=0` & `TP == Net` validation fixes.
 - ✅ Clean code + extension backed up to private GitHub repo.
 - ⏳ **Pending Real PDFs:** Update insurer regexes in `extract_policy_v2.py` & `core/insurers/` once the user provides actual post-Dec 15, 2026 PDFs from **Tata AIG** (new 4-section layout + CIS pages), **Bajaj General** (`Section 4` left / `1-3` right), and **Go Digit**.
 

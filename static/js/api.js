@@ -336,6 +336,13 @@ async function doResetField(fileId, key) {
 
     p.fields[key] = updatedRec.fields[key];
     p.mis_row = updatedRec.mis_row;
+    if (updatedRec.validation) p.validation = updatedRec.validation;
+    if (updatedRec.fields && updatedRec.fields.comm_pre !== undefined) {
+      p.fields.comm_pre = updatedRec.fields.comm_pre;
+      p.fields.comm_rule = updatedRec.fields.comm_rule;
+      const commInp = document.getElementById(`input-${fileId}-comm_pre`);
+      if (commInp) commInp.value = p.fields.comm_pre || '';
+    }
     if (key === 'make') {
       p.fields.portal_make = updatedRec.fields.portal_make || '';
       if (p.portal_mapping) p.portal_mapping.portal_make = '';
@@ -364,6 +371,11 @@ async function doResetField(fileId, key) {
 
     const prevEl = document.getElementById(`preview-${fileId}`);
     if (prevEl) prevEl.innerHTML = renderRowPreview(p);
+    const valEl = document.getElementById(`val-banner-${fileId}`);
+    if (valEl) valEl.innerHTML = renderValidationBanner(p);
+    if (typeof refreshCoBadgeAndCell === 'function') refreshCoBadgeAndCell(p);
+    if (typeof updateDashboardMetrics === 'function') updateDashboardMetrics();
+    if (typeof renderProSidebars === 'function') renderProSidebars();
 
     showToast(`↺ Reset ${key} to original value`);
   } catch (e) {

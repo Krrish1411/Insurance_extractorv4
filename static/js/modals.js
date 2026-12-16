@@ -104,6 +104,8 @@ async function saveCaseReplyOverrides(fileId, patch) {
       p.validation = d.validation || p.validation;
       const vb = document.getElementById(`val-banner-${fileId}`);
       if (vb) vb.innerHTML = renderValidationBanner(p);
+      if (typeof refreshCoBadgeAndCell === 'function') refreshCoBadgeAndCell(p);
+      if (typeof updateDashboardMetrics === 'function') updateDashboardMetrics();
       const bUid = document.getElementById(`btn-uid-extra-${fileId}`);
       if (bUid) {
         bUid.textContent = p.uid_extra_msg ? '💬 +Msg Added ✓' : '💬 +Msg with ID';

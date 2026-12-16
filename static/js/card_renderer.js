@@ -511,12 +511,14 @@ function renderFieldCells(p) {
 
   const renderCellHtml = (f, extraClass = '') => {
     if (!f) return '';
-    let currVal = p.fields[f.key] !== undefined && p.fields[f.key] !== null ? String(p.fields[f.key]) : "";
+    const rawFieldVal = p.fields[f.key] !== undefined && p.fields[f.key] !== null ? String(p.fields[f.key]) : "";
+    let currVal = rawFieldVal;
     const origVal = p.raw_data[f.key] !== undefined && p.raw_data[f.key] !== null ? String(p.raw_data[f.key]) : "";
     if (f.key === 'sum_idv' && isTp && (!currVal || currVal === '' || currVal === '0')) {
       currVal = '0';
     }
-    const isEdited = String(currVal).trim() !== String(origVal).trim();
+    const isTpIdvDefault = (f.key === 'sum_idv' && isTp && !rawFieldVal.trim() && !origVal.trim());
+    const isEdited = !isTpIdvDefault && (String(currVal).trim() !== String(origVal).trim());
     const isPendingVal = String(currVal).toLowerCase().includes('pending');
     return `
       <div class="field-cell ${isEdited ? 'is-modified-yellow' : ''} ${isPendingVal ? 'is-pending-field' : ''} ${f.isDbField ? 'db-field' : ''} ${extraClass}"
@@ -547,9 +549,12 @@ function renderFieldCells(p) {
     `;
   };
 
-  const coTag = hasCoMismatch
-    ? `<span style="font-size:0.71rem; color:#fcd34d; background:rgba(245,158,11,0.14); border:1px solid rgba(245,158,11,0.45); border-radius:6px; padding:1px 7px; font-weight:700;">⚠ Mail CO (${escHtml(p.fields.mail_co)}) ≠ COMM PRE (${escHtml(p.fields.comm_pre)})</span>`
-    : `<span class="ws-group-cols">Cols AB–AF</span>`;
+  const isProMode = (typeof appLayout !== 'undefined' && appLayout === 'pro');
+  if (!isProMode) {
+    return FIELDS.map(f => renderCellHtml(f, f.key === 'comm_pre' && hasCoMismatch ? 'is-comm-mismatch' : '')).join('');
+  }
+
+  const coTag = renderCoTagHtml(p);
 
   return `
     <div class="ws-sections">
@@ -624,6 +629,29 @@ function renderFieldCells(p) {
       </div>
     </div>
   `;
+}
+
+function renderCoTagHtml(p) {
+  const hasCoMismatch = Boolean(p.fields?.mail_co && p.validation?.co_match === false && !p.accept_co_diff);
+  if (hasCoMismatch) {
+    return `<span id="co-tag-${p.file_id}" style="font-size:0.71rem; color:#fcd34d; background:rgba(245,158,11,0.14); border:1px solid rgba(245,158,11,0.45); border-radius:6px; padding:1px 7px; font-weight:700;">⚠ Mail CO (${escHtml(p.fields.mail_co)}) ≠ COMM PRE (${escHtml(p.fields.comm_pre)})</span>`;
+  }
+  if (p.fields?.mail_co && (p.validation?.co_match === true || p.accept_co_diff)) {
+    const lbl = p.accept_co_diff ? `✅ CO Accepted (${escHtml(p.fields.comm_pre)})` : `✅ Mail CO (${escHtml(p.fields.mail_co)}) == COMM PRE (${escHtml(p.fields.comm_pre)})`;
+    return `<span id="co-tag-${p.file_id}" style="font-size:0.71rem; color:#86efac; background:rgba(16,185,129,0.14); border:1px solid rgba(16,185,129,0.4); border-radius:6px; padding:1px 7px; font-weight:700;">${lbl}</span>`;
+  }
+  return `<span id="co-tag-${p.file_id}" class="ws-group-cols">Cols AB–AF</span>`;
+}
+
+function refreshCoBadgeAndCell(p) {
+  if (!p) return;
+  const ct = document.getElementById(`co-tag-${p.file_id}`);
+  if (ct) ct.outerHTML = renderCoTagHtml(p);
+  const commCell = document.getElementById(`cell-${p.file_id}-comm_pre`);
+  if (commCell) {
+    const hasCoMismatch = Boolean(p.fields?.mail_co && p.validation?.co_match === false && !p.accept_co_diff);
+    commCell.classList.toggle('is-comm-mismatch', hasCoMismatch);
+  }
 }
 
 // ── SEARCHABLE SELECT COMBOBOX COMPONENT ───────────────
