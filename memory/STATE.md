@@ -16,6 +16,7 @@
 - ✅ Lightweight speed upgrades (1-pass `pdftotext -bbox-layout` cut 180-PDF run from `24.14s` → `21.19s` with **0 diffs**, `workbook_info` mtime cache, `core/session_db.py` SQLite WAL store, blob URL cleanup).
 - ✅ Finalized agency rule (`OD + TP == Net` restored: `Section 1-3 → TP`, `Section 4 + Add-On + Inspection → OD`).
 - ✅ Added Gmail single-attachment download fallback (`extension/gmail_content.js`).
+- ✅ Full-screen 4-section grouped Workstation UI & polished Extension popup/dock (backup: `backups/before_UI_changes.tar.gz` + Git tag `before-UI-changes`).
 - ✅ Clean code + extension backed up to private GitHub repo.
 - ⏳ **Pending Real PDFs:** Update insurer regexes in `extract_policy_v2.py` & `core/insurers/` once the user provides actual post-Dec 15, 2026 PDFs from **Tata AIG** (new 4-section layout + CIS pages), **Bajaj General** (`Section 4` left / `1-3` right), and **Go Digit**.
 

@@ -2,6 +2,11 @@
 
 *(Keep only the latest 10 entries; newest at top.)*
 
+## 2026-12-16 (4) — Full-Screen 4-Section Workstation UI & Polished Extension Suite
+- **Backup Created:** `backups/before_UI_changes.tar.gz` (local) + Git tag `before-UI-changes`.
+- **Workstation UI (`static/css/workstation.css`, `static/js/card_renderer.js`):** Expanded to full-screen width (`100%`), grouped fields into 4 clean sections (`1. Identity & Insurer`, `2. Dates & Discounts`, `3. Premium Math` with `+`/`=` operators & mismatch highlight, `4. Vehicle Details` + Portal-only Engine/Chassis) with calm balanced dark-slate palette and zero duplicate summary strip.
+- **Extension UI (`extension/popup.html`, `extension/styles.css`):** Tightened compact popup (`396px`) and `mineinsu.com` floating dock (`360px`) with crisp flat-slate surfaces and balanced accents (removed heavy blur/gradient overhead).
+
 ## 2026-12-16 (3) — Security Locks, MV3 Fixes & Lightweight Speed Pass (0-Diff Verified)
 - **Privacy & Security (`app.py`, `core/runtime.py`, `routes/case_routes.py`, `routes/benchmark_routes.py`, `templates/`):** Bound Flask strictly to `127.0.0.1`, added strict CORS allowlist + cross-site `403` guard, added `is_safe_ingest_path()` Downloads jail + `realpath` check on attachment preview, and removed external Google Fonts links.
 - **Extension Reliability (`extension/background.js`, `extension/mineinsu_content.js`):** Backed MV3 routing state with `chrome.storage.session`, bounded `processedDownloadIds` to 200, fixed live `onChanged` numeric bug for `amountGuardMaxDiff`, and freed `meta.bytes` after Page 3 `File` creation.

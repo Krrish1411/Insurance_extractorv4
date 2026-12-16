@@ -506,56 +506,124 @@ function renderFieldCells(p) {
     { key: "chassis_no", label: "Chassis No", col: "Database Server Only", isDbField: true },
   ];
 
-  let html = '';
-  FIELDS.forEach(f => {
+  const byKey = Object.fromEntries(FIELDS.map(f => [f.key, f]));
+  const hasCoMismatch = Boolean(p.fields?.mail_co && p.validation?.co_match === false && !p.accept_co_diff);
+
+  const renderCellHtml = (f, extraClass = '') => {
+    if (!f) return '';
     let currVal = p.fields[f.key] !== undefined && p.fields[f.key] !== null ? String(p.fields[f.key]) : "";
     const origVal = p.raw_data[f.key] !== undefined && p.raw_data[f.key] !== null ? String(p.raw_data[f.key]) : "";
-
-    // For TP policy, IDV is 0
     if (f.key === 'sum_idv' && isTp && (!currVal || currVal === '' || currVal === '0')) {
       currVal = '0';
     }
-
     const isEdited = String(currVal).trim() !== String(origVal).trim();
     const isPendingVal = String(currVal).toLowerCase().includes('pending');
-
-    html += `
-      <!-- Every cell is 1-Click Copyable when clicking the block -->
-      <div class="field-cell ${isEdited ? 'is-modified-yellow' : ''} ${isPendingVal ? 'is-pending-field' : ''} ${f.isDbField ? 'db-field' : ''}" 
+    return `
+      <div class="field-cell ${isEdited ? 'is-modified-yellow' : ''} ${isPendingVal ? 'is-pending-field' : ''} ${f.isDbField ? 'db-field' : ''} ${extraClass}"
            id="cell-${p.file_id}-${f.key}"
            title="Click box to copy ${f.label}"
            onclick="handleCellBlockClick(event, '${p.file_id}', '${f.key}', '${f.label}')">
-        
         <div class="field-top-row">
-          <span class="field-title">
-            ${f.label}
-            <span class="cell-copy-hint">📋</span>
-          </span>
+          <span class="field-title">${f.label} <span class="cell-copy-hint">📋</span></span>
           <span class="field-col-tag">${f.col}</span>
         </div>
-
-        <!-- Subbox for Editing: clicks here do NOT copy -->
         <div class="field-input-wrapper" onclick="event.stopPropagation()">
-          ${f.isSearchable ? 
-            renderSearchableSelect(p.file_id, f.key, currVal, f.options) : 
-            `<input type="text" class="field-input" id="input-${p.file_id}-${f.key}" 
-                    value="${escHtml(currVal)}" 
+          ${f.isSearchable ?
+            renderSearchableSelect(p.file_id, f.key, currVal, f.options) :
+            `<input type="text" class="field-input" id="input-${p.file_id}-${f.key}"
+                    value="${escHtml(currVal)}"
                     onclick="event.stopPropagation()"
-                    oninput="handleLiveInput(this, '${p.file_id}', '${f.key}')" 
+                    oninput="handleLiveInput(this, '${p.file_id}', '${f.key}')"
                     onchange="syncFieldBackend('${p.file_id}', '${f.key}', this.value)" />`
           }
-          <button class="btn-reset" id="reset-btn-${p.file_id}-${f.key}" 
+          <button class="btn-reset" id="reset-btn-${p.file_id}-${f.key}"
                   style="${isEdited ? 'display:inline-flex;' : 'display:none;'}"
-                  title="Reset to original (${escHtml(origVal || 'blank')})" 
+                  title="Reset to original (${escHtml(origVal || 'blank')})"
                   onclick="event.stopPropagation(); doResetField('${p.file_id}', '${f.key}')">
             ↺ Reset
           </button>
         </div>
       </div>
     `;
-  });
+  };
 
-  return html;
+  const coTag = hasCoMismatch
+    ? `<span style="font-size:0.71rem; color:#fcd34d; background:rgba(245,158,11,0.14); border:1px solid rgba(245,158,11,0.45); border-radius:6px; padding:1px 7px; font-weight:700;">⚠ Mail CO (${escHtml(p.fields.mail_co)}) ≠ COMM PRE (${escHtml(p.fields.comm_pre)})</span>`
+    : `<span class="ws-group-cols">Cols AB–AF</span>`;
+
+  return `
+    <div class="ws-sections">
+      <div class="ws-top-pair">
+        <div class="ws-group">
+          <div class="ws-group-head">
+            <span class="ws-group-title">1. Identity &amp; Insurer</span>
+            <span class="ws-group-cols">Cols H–L, AK, AL</span>
+          </div>
+          <div class="ws-group-grid cols-2">
+            ${renderCellHtml(byKey.client_name)}
+            ${renderCellHtml(byKey.policy_no)}
+            ${renderCellHtml(byKey.ins_com)}
+            ${renderCellHtml(byKey.insu_br)}
+            ${renderCellHtml(byKey.prod)}
+            ${renderCellHtml(byKey.sub_product)}
+            ${renderCellHtml(byKey.intermediary)}
+          </div>
+        </div>
+
+        <div class="ws-group">
+          <div class="ws-group-head">
+            <span class="ws-group-title">2. Dates &amp; Discounts</span>
+            <span class="ws-group-cols">Cols S, U, V, AI, AJ</span>
+          </div>
+          <div class="ws-group-grid cols-2">
+            ${renderCellHtml(byKey.start_date)}
+            ${renderCellHtml(byKey.expiry)}
+            ${renderCellHtml(byKey.ncb)}
+            ${renderCellHtml(byKey[isHealth ? 'age' : 'discount'])}
+            ${renderCellHtml(byKey.payment_mode)}
+            ${renderCellHtml(byKey.office_remark)}
+          </div>
+        </div>
+      </div>
+
+      <div class="ws-group">
+        <div class="ws-group-head">
+          <span class="ws-group-title">3. Premium Math</span>
+          ${coTag}
+        </div>
+        <div class="ws-group-grid cols-prem">
+          ${renderCellHtml(byKey.od)}
+          <div class="ws-prem-op">+</div>
+          ${renderCellHtml(byKey.tp)}
+          <div class="ws-prem-op">=</div>
+          ${renderCellHtml(byKey.net_amount, 'is-net-cell')}
+          ${renderCellHtml(byKey.total_pre)}
+          ${renderCellHtml(byKey.comm_pre, hasCoMismatch ? 'is-comm-mismatch' : '')}
+        </div>
+      </div>
+
+      <div class="ws-group">
+        <div class="ws-group-head">
+          <span class="ws-group-title">4. Vehicle Details (Motor / CV)</span>
+          <span class="ws-group-cols">Cols M–R, T, AG</span>
+        </div>
+        <div class="ws-group-grid cols-veh">
+          ${renderCellHtml(byKey.reg_no)}
+          ${renderCellHtml(byKey.make)}
+          ${renderCellHtml(byKey.model)}
+          ${renderCellHtml(byKey.mfg_year)}
+          ${renderCellHtml(byKey.cc)}
+          ${renderCellHtml(byKey.fuel)}
+          ${renderCellHtml(byKey.tw_type)}
+          ${renderCellHtml(byKey.sum_idv)}
+        </div>
+        <div class="ws-group-grid cols-db">
+          ${renderCellHtml(byKey.engine_no)}
+          ${renderCellHtml(byKey.chassis_no)}
+        </div>
+      </div>
+    </div>
+  `;
 }
 
 // ── SEARCHABLE SELECT COMBOBOX COMPONENT ───────────────

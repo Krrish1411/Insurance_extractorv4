@@ -1,45 +1,42 @@
   :root {
-    --bg:           #070b14;
-    --surface:      #0f172a;
-    --surface2:     #162033;
-    --surface3:     #1e293b;
+    --bg:           #0b1120;
+    --surface:      #111827;
+    --surface2:     #151f30;
+    --surface3:     #1c273b;
     --surface-hover:#223047;
     --border:       rgba(148, 163, 184, 0.16);
-    --border-light: rgba(148, 163, 184, 0.30);
-    --accent:       #2563eb;
-    --accent-hover: #1d4ed8;
-    --accent2:      #38bdf8;
+    --border-light: rgba(148, 163, 184, 0.28);
+    --accent:       #3b82f6;
+    --accent-hover: #2563eb;
+    --accent2:      #60a5fa;
     --green:        #10b981;
     --green-dark:   #059669;
     --green-bg:     rgba(16, 185, 129, 0.12);
-    --yellow:       #facc15;
-    --yellow-dark:  #eab308;
-    --yellow-bg:    rgba(234, 179, 8, 0.22);
+    --yellow:       #f59e0b;
+    --yellow-dark:  #d97706;
+    --yellow-bg:    rgba(245, 158, 11, 0.18);
     --purple:       #a855f7;
-    --purple-bg:    rgba(168, 85, 247, 0.25);
+    --purple-bg:    rgba(168, 85, 247, 0.20);
     --red:          #ef4444;
     --red-dark:     #dc2626;
-    --red-bg:       rgba(239, 68, 68, 0.20);
-    --text:         #f1f5f9;
+    --red-bg:       rgba(239, 68, 68, 0.18);
+    --text:         #e8eef7;
     --text-muted:   #94a3b8;
     --text-dim:     #64748b;
-    --radius:       12px;
-    --shadow-sm:    0 2px 10px rgba(0,0,0,0.28);
-    --shadow-md:    0 8px 24px rgba(0,0,0,0.38);
-    --shadow-lg:    0 16px 40px rgba(0,0,0,0.52);
+    --radius:       11px;
+    --shadow-sm:    0 2px 8px rgba(0,0,0,0.25);
+    --shadow-md:    0 8px 22px rgba(0,0,0,0.36);
+    --shadow-lg:    0 16px 38px rgba(0,0,0,0.50);
   }
 
   * { box-sizing: border-box; margin: 0; padding: 0; }
 
   body {
-    font-family: 'Inter', sans-serif;
-    background:
-      radial-gradient(circle at 12% 0%, rgba(37, 99, 235, 0.14), transparent 42%),
-      radial-gradient(circle at 88% 4%, rgba(16, 185, 129, 0.08), transparent 36%),
-      var(--bg);
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    background: var(--bg);
     color: var(--text);
     min-height: 100vh;
-    padding-bottom: 80px;
+    padding-bottom: 60px;
     word-break: break-word;
     overflow-x: hidden;
   }
@@ -58,12 +55,12 @@
     transition: all 0.2s ease;
   }
   .sticky-inner {
-    max-width: min(1760px, 96vw);
+    max-width: 100%;
     margin: 0 auto;
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 14px;
+    gap: 12px;
     flex-wrap: wrap;
   }
   .brand-zone {
@@ -228,10 +225,11 @@
   }
   .btn-sm { padding: 4px 9px; font-size: 0.78rem; border-radius: 6px; }
 
-  /* ── Main Layout Container ───────────────────────────── */
+  /* ── Main Layout Container (Full-Screen Workspace) ──── */
   .main-content {
-    max-width: min(1760px, 96vw);
-    margin: 16px auto 0;
+    max-width: 100%;
+    width: 100%;
+    margin: 12px auto 0;
     padding: 0 18px;
   }
 
@@ -513,12 +511,120 @@
     opacity: 0.7;
   }
 
-  /* ── Fields Grid ─────────────────────────────────────── */
+  /* ── Grouped 4-Section Policy Workspace Grid ─────────── */
   .card-fields-grid {
+    display: block;
+    background: #0d1424;
+    padding: 12px;
+  }
+  .ws-sections {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .ws-top-pair {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(195px, 1fr));
-    gap: 1px;
-    background: var(--border);
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.95fr);
+    gap: 10px;
+  }
+  @media (max-width: 1080px) {
+    .ws-top-pair { grid-template-columns: 1fr; }
+  }
+  .ws-group {
+    background: #111827;
+    border: 1px solid rgba(148, 163, 184, 0.16);
+    border-radius: 10px;
+    overflow: visible;
+  }
+  .ws-group-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 6px 12px;
+    border-bottom: 1px solid rgba(148, 163, 184, 0.12);
+    background: rgba(255, 255, 255, 0.02);
+    border-radius: 10px 10px 0 0;
+  }
+  .ws-group-title {
+    font-size: 0.78rem;
+    font-weight: 700;
+    color: #dbe6f5;
+    letter-spacing: 0.01em;
+  }
+  .ws-group-cols {
+    font-size: 0.68rem;
+    color: #64748b;
+    font-family: ui-monospace, "JetBrains Mono", SFMono-Regular, Menlo, monospace;
+  }
+  .ws-group-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+    padding: 9px 11px;
+  }
+  .ws-group-grid.cols-2 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .ws-group-grid.cols-prem {
+    grid-template-columns: minmax(0,1fr) auto minmax(0,1fr) auto minmax(0,1.05fr) minmax(0,0.95fr) minmax(0,1fr);
+    align-items: center;
+  }
+  .ws-group-grid.cols-veh {
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  }
+  .ws-group-grid.cols-db {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    padding-top: 2px;
+    border-top: 1px dashed rgba(148, 163, 184, 0.12);
+  }
+  .ws-prem-op {
+    font-size: 1.05rem;
+    font-weight: 700;
+    color: #64748b;
+    text-align: center;
+    padding: 0 2px;
+    user-select: none;
+  }
+  .ws-group .field-cell {
+    background: #0c1220;
+    border: 1px solid rgba(148, 163, 184, 0.16);
+    border-radius: 7px;
+    padding: 6px 9px;
+    min-height: 54px;
+  }
+  .ws-group .field-cell:hover {
+    background: #141d30;
+    border-color: rgba(96, 165, 250, 0.35);
+  }
+  .ws-group .field-cell.is-net-cell {
+    border-color: rgba(16, 185, 129, 0.42);
+    background: rgba(16, 185, 129, 0.07);
+  }
+  .ws-group .field-cell.is-net-cell .field-input {
+    color: #34d399;
+    font-weight: 700;
+  }
+  .ws-group .field-cell.is-comm-mismatch {
+    border-color: rgba(245, 158, 11, 0.65);
+    background: rgba(245, 158, 11, 0.10);
+  }
+  .ws-group .field-cell.is-comm-mismatch .field-input {
+    color: #fcd34d;
+    font-weight: 700;
+  }
+  .ws-group .field-cell .field-input {
+    font-family: ui-monospace, "JetBrains Mono", SFMono-Regular, Menlo, monospace;
+    font-variant-numeric: tabular-nums;
+  }
+  .ws-group .field-col-tag {
+    font-size: 0.62rem;
+    color: #52627a;
+  }
+  @media (max-width: 1180px) {
+    .ws-group-grid.cols-prem {
+      grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
+    }
+    .ws-prem-op { display: none; }
   }
 
   /* Field Cell: Clickable Block for 1-Click Copy */
