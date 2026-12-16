@@ -3228,11 +3228,11 @@
       ${switcherHtml}
 
       <div class="ins-step-tabs">
-        <button type="button" class="ins-step-tab ${tab === "CLIENT" ? "active" : ""}" data-tab="CLIENT">1. Client</button>
-        <button type="button" class="ins-step-tab ${tab === "PAGE1" ? "active" : ""}" data-tab="PAGE1">2. Page 1</button>
-        <button type="button" class="ins-step-tab ${tab === "PAGE2" ? "active" : ""}" data-tab="PAGE2">3. Page 2</button>
-        <button type="button" class="ins-step-tab ${tab === "PAGE3" ? "active" : ""}" data-tab="PAGE3">4. Docs</button>
-        <button type="button" class="ins-step-tab ${tab === "TOP50" ? "active" : ""}" data-tab="TOP50">5. Top 50</button>
+        <button type="button" class="ins-step-tab ${tab === "CLIENT" ? "active" : ""}" data-tab="CLIENT">Client</button>
+        <button type="button" class="ins-step-tab ${tab === "PAGE1" ? "active" : ""}" data-tab="PAGE1">Page 1</button>
+        <button type="button" class="ins-step-tab ${tab === "PAGE2" ? "active" : ""}" data-tab="PAGE2">Page 2</button>
+        <button type="button" class="ins-step-tab ${tab === "PAGE3" ? "active" : ""}" data-tab="PAGE3">Docs</button>
+        <button type="button" class="ins-step-tab ${tab === "TOP50" ? "active" : ""}" data-tab="TOP50">Top 50</button>
       </div>
 
       <div class="ins-portal-meta">

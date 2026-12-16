@@ -2,6 +2,10 @@
 
 *(Keep only the latest 10 entries; newest at top.)*
 
+## 2026-12-16 (5) — Extension 2-Column Pill Switch Grid & 5-Tab Horizontal Stepper
+- **Extension Popup (`extension/popup.html`):** Replaced plain vertical checkboxes with a sleek 2-column grid of real pill toggle switches (blue ON / slate OFF).
+- **Floating Dock (`extension/styles.css`, `extension/mineinsu_content.js`):** Fixed `.ins-step-tabs` from 4 columns to 5 columns with crisp labels (`Client | Page 1 | Page 2 | Docs | Top 50`) so all 5 steps sit on one horizontal row.
+
 ## 2026-12-16 (4) — Full-Screen 4-Section Workstation UI & Polished Extension Suite
 - **Backup Created:** `backups/before_UI_changes.tar.gz` (local) + Git tag `before-UI-changes`.
 - **Workstation UI (`static/css/workstation.css`, `static/js/card_renderer.js`):** Expanded to full-screen width (`100%`), grouped fields into 4 clean sections (`1. Identity & Insurer`, `2. Dates & Discounts`, `3. Premium Math` with `+`/`=` operators & mismatch highlight, `4. Vehicle Details` + Portal-only Engine/Chassis) with calm balanced dark-slate palette and zero duplicate summary strip.

@@ -217,41 +217,110 @@
     .settings-row {
       background: var(--card);
       border: 1px solid var(--border);
-      border-radius: 9px;
-      padding: 8px 10px;
-      margin-bottom: 9px;
+      border-radius: 10px;
+      padding: 9px 10px;
+      margin-bottom: 10px;
       display: flex;
       flex-direction: column;
+      gap: 7px;
+    }
+    .toggle-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
       gap: 6px;
     }
     .toggle-label {
       display: flex;
       align-items: center;
-      gap: 7px;
+      justify-content: space-between;
+      gap: 6px;
       cursor: pointer;
-      color: #e2e8f0;
-      font-size: 11px;
+      color: #dbe6f5;
+      font-size: 10.5px;
       font-weight: 600;
       user-select: none;
+      background: var(--card-2);
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      padding: 6px 7px;
+      transition: border-color 0.14s, background 0.14s;
     }
-    .toggle-label input {
-      accent-color: #10b981;
+    .toggle-label:hover {
+      border-color: var(--border-hi);
+      background: #1a263b;
+    }
+    .toggle-label input[type="checkbox"] {
+      appearance: none;
+      -webkit-appearance: none;
+      position: relative;
+      width: 28px;
+      height: 16px;
+      min-width: 28px;
+      border-radius: 999px;
+      background: #334155;
+      border: 1px solid rgba(148,163,184,0.28);
       cursor: pointer;
+      transition: background 0.16s, border-color 0.16s;
       margin: 0;
+    }
+    .toggle-label input[type="checkbox"]::after {
+      content: "";
+      position: absolute;
+      top: 1px;
+      left: 1px;
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      background: #e2e8f0;
+      transition: transform 0.16s ease;
+    }
+    .toggle-label input[type="checkbox"]:checked {
+      background: #2563eb;
+      border-color: #60a5fa;
+    }
+    .toggle-label input[type="checkbox"]:checked::after {
+      transform: translateX(12px);
+      background: #ffffff;
+    }
+    .tol-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      background: var(--card-2);
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      padding: 5px 8px;
+      margin-top: 2px;
+      font-size: 10.5px;
+      font-weight: 600;
+      color: #cbd5e1;
+    }
+    .tol-input {
+      width: 58px;
+      background: #0b1120;
+      color: #f8fafc;
+      border: 1px solid rgba(148,163,184,0.28);
+      border-radius: 6px;
+      padding: 3px 6px;
+      font-size: 11px;
+      font-weight: 700;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      text-align: center;
     }
     .btn-primary {
       width: 100%;
       padding: 9px 12px;
-      border: none;
+      border: 1px solid rgba(96, 165, 250, 0.35);
       border-radius: 8px;
-      background: linear-gradient(135deg, #2563eb, #1d4ed8);
+      background: #2563eb;
       color: white;
       font-weight: 700;
       font-size: 12px;
       cursor: pointer;
-      box-shadow: 0 4px 12px rgba(37,99,235,0.3);
+      transition: background 0.14s;
     }
-    .btn-primary:hover { opacity: 0.94; }
+    .btn-primary:hover { background: #1d4ed8; }
     .hint {
       margin-top: 7px;
       color: var(--muted);
@@ -298,47 +367,47 @@
   <div id="toast"></div>
 
   <div class="settings-row">
-    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:2px;">
-      <span style="font-size:10.5px; font-weight:700; color:#94a3b8; text-transform:uppercase; letter-spacing:0.04em;">⚙️ Auto-Click vs Hold Controls</span>
-      <span style="font-size:9.5px; color:#64748b;">ON = Auto Click • OFF = Hold</span>
+    <div style="display:flex; justify-content:space-between; align-items:center;">
+      <span style="font-size:10px; font-weight:700; color:#94a3b8; text-transform:uppercase; letter-spacing:0.05em;">Page Flow &amp; Safety</span>
+      <span style="font-size:9.5px; color:#64748b;">ON = Auto • OFF = Hold</span>
     </div>
-    <div style="font-size:10px; font-weight:700; color:#60a5fa; margin-top:2px;">mineinsu.com Portal</div>
-    <label class="toggle-label" title="ON: click Save automatically after filling Client 3 fields | OFF: hold for you to click Save">
-      <input type="checkbox" id="opt-autoSaveClient" />
-      <span>👤 Client Save &amp; Fetch Group Code</span>
-    </label>
-    <label class="toggle-label" title="ON: on Client Master, automatically loop through ALL pending policies (1..N) &amp; save their Group Codes">
-      <input type="checkbox" id="opt-autoBatchAllClients" />
-      <span>👥 Batch Auto-Clients (All Pending 1..N)</span>
-    </label>
-    <label class="toggle-label" title="ON: click Next after filling Page 1 (if Final Premium matches PDF) | OFF: hold on Page 1">
-      <input type="checkbox" id="opt-autoNextPage1" />
-      <span>📝 Page 1 Auto-Click Next</span>
-    </label>
-    <label class="toggle-label" title="ON: click Next after filling Page 2 to open Page 3 Document Upload | OFF: hold on Page 2">
-      <input type="checkbox" id="opt-autoNextPage2" />
-      <span>🚗 Page 2 Auto-Click Next</span>
-    </label>
-    <label class="toggle-label" title="ON: automatically attach Policy PDF + Other Docs & click Upload on Page 3 | OFF: wait for click">
-      <input type="checkbox" id="opt-autoUploadPage3" />
-      <span>📎 Page 3 Auto-Upload Docs (Option A)</span>
-    </label>
-    <label class="toggle-label" title="ON: click SAVE automatically after Page 3 uploads turn green | OFF: hold right before SAVE">
-      <input type="checkbox" id="opt-autoSavePolicy" />
-      <span>💾 Page 3 Auto-Click Policy SAVE</span>
-    </label>
-    <label class="toggle-label" title="ON: auto-capture Unique ID on Top 50 Records automatically after Policy SAVE | OFF: open Top 50 &amp; hold for Capture click">
-      <input type="checkbox" id="opt-autoCaptureUidAfterSave" />
-      <span>🏆 Auto-Capture ID on Top 50 after Save</span>
-    </label>
-    <div style="font-size:10px; font-weight:700; color:#34d399; margin-top:4px; border-top:1px solid rgba(148,163,184,0.14); padding-top:5px;">Gmail Reply Controls</div>
-    <label class="toggle-label" title="ON: click Send immediately after pasting pure Unique ID (13001) | OFF: paste & hold in Reply All box">
-      <input type="checkbox" id="opt-autoSendUidReply" />
-      <span>↩️ Auto-Send Unique ID Reply</span>
-    </label>
-    <label class="toggle-label" title="ON: click Send immediately after pasting Ask Missing Discount/Add-on query | OFF: paste & hold in Reply All box">
+    <div class="toggle-grid">
+      <label class="toggle-label" title="ON: click Save automatically after filling Client 3 fields">
+        <span>Client Save</span>
+        <input type="checkbox" id="opt-autoSaveClient" />
+      </label>
+      <label class="toggle-label" title="ON: batch loop through ALL pending policies on Client Master">
+        <span>Batch Clients</span>
+        <input type="checkbox" id="opt-autoBatchAllClients" />
+      </label>
+      <label class="toggle-label" title="ON: click Next after filling Page 1">
+        <span>Page 1 → 2</span>
+        <input type="checkbox" id="opt-autoNextPage1" />
+      </label>
+      <label class="toggle-label" title="ON: click Next after filling Page 2">
+        <span>Page 2 → 3</span>
+        <input type="checkbox" id="opt-autoNextPage2" />
+      </label>
+      <label class="toggle-label" title="ON: auto-upload Policy PDF + Other Docs on Page 3">
+        <span>Page 3 Upload</span>
+        <input type="checkbox" id="opt-autoUploadPage3" />
+      </label>
+      <label class="toggle-label" title="ON: click SAVE automatically after Page 3 uploads turn green">
+        <span>Page 3 Save</span>
+        <input type="checkbox" id="opt-autoSavePolicy" />
+      </label>
+      <label class="toggle-label" title="ON: auto-capture Unique ID on Top 50 after Policy SAVE">
+        <span>Auto UID</span>
+        <input type="checkbox" id="opt-autoCaptureUidAfterSave" />
+      </label>
+      <label class="toggle-label" title="ON: send pure Unique ID reply immediately on Gmail">
+        <span>Auto Send ID</span>
+        <input type="checkbox" id="opt-autoSendUidReply" />
+      </label>
+    </div>
+    <label class="toggle-label" style="margin-top:1px;" title="ON: click Send immediately after pasting Ask Missing query on Gmail">
+      <span>Auto-Send Ask Missing Query (Gmail)</span>
       <input type="checkbox" id="opt-autoSendMissingReply" />
-      <span>❓ Auto-Send Ask Missing Query</span>
     </label>
   </div>
 
