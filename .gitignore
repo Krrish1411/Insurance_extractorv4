@@ -1,0 +1,31 @@
+# Client & agency sensitive data (NEVER commit to Git)
+sessions/
+data/
+backups/
+temp_uploads/
+compare_excel/old/
+compare_excel/new/
+compare_excel/reports/
+*.xlsx
+*.xls
+*.xlsm
+*.csv
+*.pdf
+*.zip
+*.tar.gz
+*.jsonl
+*.log
+.env
+.env.*
+
+# Virtual environments & caches
+venv
+venv/
+.venv
+.venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.DS_Store
+Thumbs.db

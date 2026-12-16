@@ -1,0 +1,50 @@
+{
+  "manifest_version": 3,
+  "name": "Insurance Extractor Beta v4 Pro",
+  "version": "4.0.0",
+  "description": "Beta v4 Pro (:5052) — Isolated Excel Benchmark, Quote Rejection, Two-Stage Save & Portal Automation.",
+  "permissions": [
+    "downloads",
+    "storage",
+    "activeTab",
+    "tabs",
+    "scripting",
+    "debugger"
+  ],
+  "host_permissions": [
+    "https://mail.google.com/*",
+    "https://mineinsu.com/*",
+    "http://localhost:5052/*",
+    "http://127.0.0.1:5052/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": ["https://mail.google.com/*"],
+      "js": ["shared/settings.js", "gmail/audit.js", "gmail_content.js"],
+      "css": ["styles.css"],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": ["https://mineinsu.com/*"],
+      "js": ["shared/settings.js", "mineinsu_content.js"],
+      "css": ["styles.css"],
+      "run_at": "document_idle"
+    }
+  ],
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Insurance Extractor Assistant",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "48": "icons/icon48.png"
+    }
+  }
+}

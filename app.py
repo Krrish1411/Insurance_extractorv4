@@ -1,0 +1,53 @@
+#!/usr/bin/env python3
+"""Flask entrypoint for Insurance PDF Extractor Workstation (Beta v4 Pro)."""
+
+import os
+from flask import Flask, request
+
+from core.excel_writer import excel_writer  # noqa: F401
+from core.session_manager import session_manager, SESSIONS_DIR  # noqa: F401
+from core.runtime import TEMP_UPLOADS_DIR, _unpack_zip_safe, cleanup_runtime_cases, purge_temp_dir  # noqa: F401
+from routes.extract_routes import extract_bp
+from routes.case_routes import case_bp
+from routes.excel_routes import excel_bp
+from routes.benchmark_routes import benchmark_bp
+
+app = Flask(__name__)
+app.config["MAX_CONTENT_LENGTH"] = 100 * 1024 * 1024  # 100 MB max for batch uploads
+
+
+@app.after_request
+def add_cors_headers(resp):
+    origin = request.headers.get("Origin", "*")
+    resp.headers["Access-Control-Allow-Origin"] = origin if origin else "*"
+    resp.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
+    resp.headers["Access-Control-Allow-Headers"] = "Content-Type"
+    return resp
+
+
+app.register_blueprint(extract_bp)
+app.register_blueprint(case_bp)
+app.register_blueprint(excel_bp)
+app.register_blueprint(benchmark_bp)
+
+
+if __name__ == "__main__":
+    import atexit
+    import signal
+    import sys
+
+    def _on_exit(*_args):
+        cleanup_runtime_cases()
+        if _args:
+            sys.exit(0)
+
+    atexit.register(_on_exit)
+    for _sig in (signal.SIGINT, signal.SIGTERM):
+        try:
+            signal.signal(_sig, _on_exit)
+        except Exception:
+            pass
+
+    port = int(os.environ.get("PORT", 5052))
+    print(f"Starting Insurance Extractor Beta v4 Pro on http://localhost:{port}")
+    app.run(host="0.0.0.0", port=port, debug=False)

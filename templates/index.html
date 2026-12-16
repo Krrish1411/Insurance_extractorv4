@@ -1,0 +1,368 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Insurance PDF Extractor V2 — Multi-Policy Workstation</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cpath d='M32 4 L58 14 V34 C58 48 46 57 32 61 C18 57 6 48 6 34 V14 Z' fill='%232563eb' stroke='%2360a5fa' stroke-width='3'/%3E%3Cpath d='M20 33 L29 42 L45 23' fill='none' stroke='%23ffffff' stroke-width='6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="/static/css/workstation.css?v=4.1" />
+</head>
+<body>
+
+<!-- ── STICKY TOP ACTION BAR ──────────────────────────────── -->
+<header class="sticky-nav">
+  <div class="sticky-inner">
+    <div class="brand-zone">
+      <span class="brand-logo">🛡️</span>
+      <div>
+        <div class="brand-title">Insurance Extractor <span class="v2-tag" style="background:rgba(168,85,247,0.18); color:#d8b4fe; border-color:rgba(168,85,247,0.4);">BETA v4 PRO &bull; :5052</span></div>
+      </div>
+      <span class="policy-counter-badge" id="sticky-policy-count">0 Policies Loaded</span>
+    </div>
+
+    <!-- Live Card Search / Filter -->
+    <div class="sticky-search-box" title="Quickly filter loaded policy cards">
+      <span style="font-size:0.8rem; color:var(--text-muted);">🔍</span>
+      <input type="text" id="card-filter-input" placeholder="Search Client, Reg No, Policy No, TPA..." oninput="filterCards(this.value)" />
+      <span class="search-clear-btn" id="btn-clear-filter" onclick="clearCardFilter()">✕</span>
+    </div>
+
+    <div id="pro-header-nav">
+      <span style="color:var(--text-muted); font-weight:700;" id="pro-hdr-stats">0 Policies</span>
+      <div style="display:inline-flex; background:rgba(15,23,42,0.7); border:1px solid var(--border); border-radius:7px; padding:2px; gap:2px;">
+        <button type="button" class="btn btn-sm" id="pro-btn-focus" onclick="setViewMode('focus')" style="padding:2px 8px; font-size:0.72rem;">🎯 Focus</button>
+        <button type="button" class="btn btn-sm" id="pro-btn-all" onclick="setViewMode('all')" style="padding:2px 8px; font-size:0.72rem;">📜 All</button>
+      </div>
+      <button type="button" class="btn btn-secondary btn-sm" onclick="stepActivePolicy(-1)" style="padding:2px 8px; font-size:0.72rem;">◀ Prev</button>
+      <button type="button" class="btn btn-primary btn-sm" onclick="jumpNextPending()" style="padding:2px 8px; font-size:0.72rem;">Next Pending ▶</button>
+      <div id="pro-scroll-filters" style="display:none; align-items:center; gap:3px;">
+        <button type="button" class="btn btn-sm" data-sf="all" onclick="setStatusFilter('all')" style="padding:2px 7px; font-size:0.7rem;">All</button>
+        <button type="button" class="btn btn-sm" data-sf="pending" onclick="setStatusFilter('pending')" style="padding:2px 7px; font-size:0.7rem;">Pending</button>
+        <button type="button" class="btn btn-sm" data-sf="completed" onclick="setStatusFilter('completed')" style="padding:2px 7px; font-size:0.7rem;">Done</button>
+      </div>
+    </div>
+
+    <div class="sticky-actions">
+      <div class="layout-toggle-group" title="Switch between Classic & Pro 3-Column Live PDF Layout">
+        <button type="button" class="btn btn-primary" id="btn-layout-classic" onclick="setAppLayout('classic')">Classic</button>
+        <button type="button" class="btn btn-secondary" id="btn-layout-pro" onclick="setAppLayout('pro')">⚡ Pro 3-Col</button>
+        <a class="btn btn-secondary" href="/studio" title="Open Brand-New Scratch-Built Studio UI with Hand-Pan PDF & UI Customization">✨ Studio</a>
+      </div>
+      <button class="btn btn-primary btn-sm" onclick="document.getElementById('file-input').click()" title="Add Policy PDFs">
+        ➕ Add PDFs
+      </button>
+
+      <button class="btn btn-success btn-sm" id="sticky-copy-all" onclick="copyAllRows()" style="display:none;" title="Copy all rows Column B to AL (leaves Col F VLOOKUP blank)">
+        📋 Copy All (B → AL)
+      </button>
+
+      <button class="btn btn-secondary btn-sm" id="sticky-sync-excel" onclick="syncSessionExcel(false)" style="display:none; border-color:rgba(16,185,129,0.45); color:#6ee7b7;" title="Update Master Auto-Excel workbook with all loaded policies">
+        📊 Sync Excel
+      </button>
+
+      <button class="btn btn-secondary btn-sm" id="sticky-reverse-order" onclick="reversePolicyOrder()" style="display:none;" title="Flip policy display & copy order">
+        🔃 Reverse
+      </button>
+
+      <button class="btn btn-secondary btn-sm" id="sticky-export-zip" onclick="downloadSessionZip()" style="display:none;" title="Download session archive ZIP">
+        📦 Export ZIP
+      </button>
+
+      <button class="btn btn-secondary btn-sm" onclick="openBenchmarkModal()" style="border-color:rgba(168,85,247,0.45); color:#d8b4fe;" title="Excel vs PDF Benchmark Accuracy & Offline Replay">
+        🧪 Benchmark
+      </button>
+
+      <button class="btn btn-secondary btn-sm" onclick="openSettingsModal()" title="Master Excel & Workflow Settings">
+        ⚙️ Settings
+      </button>
+
+      <button class="btn btn-danger-outline btn-sm" id="sticky-clear-all" onclick="confirmClearAll()" style="display:none;" title="Save to Excel (optional) & Close Session">
+        🔚 End Session
+      </button>
+    </div>
+  </div>
+</header>
+
+<div class="main-content">
+  <!-- ── LIVE WORKSPACE DASHBOARD ─────────────────────────── -->
+  <div class="dash-grid" id="session-dashboard">
+    <div class="dash-tile">
+      <div class="dash-label">
+        <span>Active Session</span>
+        <span id="dash-session-id" style="font-family:'JetBrains Mono',monospace;">—</span>
+      </div>
+      <div class="dash-val" id="dash-total-cases">0 Cases</div>
+      <div class="dash-sub" id="dash-filter-pills">Ready to receive from Gmail or Dropzone</div>
+    </div>
+
+    <div class="dash-tile">
+      <div class="dash-label">
+        <span>mineinsu.com Progress</span>
+        <span id="dash-progress-pct">0%</span>
+      </div>
+      <div class="dash-val" id="dash-progress-count">0 / 0 Done</div>
+      <div class="progress-track"><div class="progress-fill" id="dash-progress-bar" style="width:0%;"></div></div>
+      <div class="dash-sub" id="dash-active-label">Portal Active: —</div>
+    </div>
+
+    <div class="dash-tile excel-tile">
+      <div class="dash-label">
+        <span>Master Auto-Excel</span>
+        <span id="dash-excel-mode-pill" style="color:#6ee7b7;">Single File</span>
+      </div>
+      <div class="dash-val" style="font-size:1rem;" id="dash-excel-filename">AUTO_INWARD_SHEET.xlsx</div>
+      <div class="dash-sub">
+        <span id="dash-excel-meta">0 rows saved</span>
+        <button class="btn btn-secondary btn-sm" style="padding:2px 8px; font-size:0.72rem; border-color:rgba(16,185,129,0.45); color:#6ee7b7;" onclick="syncSessionExcel(false)">📊 Sync</button>
+        <a class="btn btn-secondary btn-sm" id="btn-download-excel" href="/api/excel/download" style="padding:2px 8px; font-size:0.72rem;">⬇️ Download</a>
+      </div>
+    </div>
+
+    <div class="dash-tile" id="dash-health-tile" onclick="openHealthSummaryModal()" style="cursor:pointer;" title="Click to view comprehensive Extraction Health & issues report">
+      <div class="dash-label">
+        <span>Extraction Health</span>
+        <a href="#" onclick="event.stopPropagation(); openSettingsModal(); return false;" style="color:var(--accent2); text-decoration:none;">⚙️ Configure</a>
+      </div>
+      <div class="dash-val" id="dash-health-val">All Clear</div>
+      <div class="dash-sub" id="dash-health-sub">Checks CO == COMM PRE &amp; missing fields</div>
+    </div>
+  </div>
+
+  <!-- ── QUICK CASE JUMP STRIP ────────────────────────────── -->
+  <div class="jump-strip" id="case-jump-strip"></div>
+  <!-- Global Settings & Batch Action Bar -->
+  <div class="batch-bar" id="batch-bar" style="display:none;">
+    <div class="control-group" style="width:100%; justify-content:space-between; flex-wrap:wrap; gap:10px;">
+      <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+        <span style="font-size:0.84rem; font-weight:600; color:var(--text-muted);" id="batch-stats">0 Policies Loaded</span>
+        <div style="display:inline-flex; background:rgba(15,23,42,0.7); border:1px solid var(--border); border-radius:8px; padding:2px; gap:2px;">
+          <button type="button" class="btn btn-sm" id="btn-view-focus" onclick="setViewMode('focus')" style="padding:4px 10px;">🎯 Focus 1 Policy</button>
+          <button type="button" class="btn btn-sm" id="btn-view-all" onclick="setViewMode('all')" style="padding:4px 10px;">📜 Scroll All</button>
+        </div>
+        <button type="button" class="btn btn-secondary btn-sm" id="btn-prev-policy" onclick="stepActivePolicy(-1)" title="Previous policy">◀ Prev</button>
+        <button type="button" class="btn btn-primary btn-sm" id="btn-next-pending" onclick="jumpNextPending()" title="Jump to next pending policy">Next Pending ▶</button>
+        <div id="scroll-status-filters" style="display:none; align-items:center; gap:4px;">
+          <button type="button" class="btn btn-sm" data-sf="all" onclick="setStatusFilter('all')">All</button>
+          <button type="button" class="btn btn-sm" data-sf="pending" onclick="setStatusFilter('pending')">Pending</button>
+          <button type="button" class="btn btn-sm" data-sf="completed" onclick="setStatusFilter('completed')">Completed</button>
+        </div>
+      </div>
+      <a class="btn btn-secondary btn-sm" id="btn-view-report" target="_blank" style="display:none;">📄 View Session Report</a>
+    </div>
+  </div>
+
+  <!-- Dropzone -->
+  <div id="dropzone" onclick="document.getElementById('file-input').click()">
+    <div class="icon">📑</div>
+    <h2>Drop multiple Insurance Policy PDFs here or click to browse</h2>
+    <p>Supports: Motor (2W / 4W / Commercial), Health, and SME policies</p>
+    <div style="margin-top: 10px; display: flex; gap: 10px; justify-content: center;" onclick="event.stopPropagation()">
+      <button class="btn btn-primary btn-sm" onclick="document.getElementById('file-input').click()">➕ Select Policy PDFs</button>
+    </div>
+    <input type="file" id="file-input" accept=".pdf" multiple style="display:none;" />
+  </div>
+
+  <div id="status-bar"></div>
+
+  <!-- 3-Column Workspace Wrapper (Classic = single column, Pro = Queue + Form + Live PDF) -->
+  <div id="pro-workspace">
+    <aside id="pro-left-queue"></aside>
+    <div id="policies-container"></div>
+    <aside id="pro-right-pdf">
+      <div class="pro-resizer pro-resizer-l" id="pro-resizer-right" title="Drag to resize PDF panel"></div>
+      <div class="pro-right-collapsed-bar" onclick="toggleProRight()" title="Expand PDF Viewer">
+        <span style="font-size:0.85rem;">«</span>
+        <span style="writing-mode:vertical-rl; font-size:0.74rem; font-weight:700; color:#93c5fd;">📄 PDF</span>
+      </div>
+      <div style="display:flex; justify-content:space-between; align-items:center; padding:6px 8px; background:var(--surface2); border-bottom:1px solid var(--border); gap:5px; flex-wrap:wrap;">
+        <span id="pro-pdf-title" style="font-size:0.74rem; font-weight:700; color:#e2e8f0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:150px;">📄 Live Policy PDF</span>
+        <div style="display:flex; align-items:center; gap:3px;">
+          <button type="button" class="btn btn-secondary btn-sm" style="padding:2px 6px; font-size:0.7rem;" onclick="proPdfStep(-1)">◀</button>
+          <span id="pro-pdf-pg-lbl" style="font-size:0.7rem; color:#94a3b8; min-width:34px; text-align:center;">1/1</span>
+          <button type="button" class="btn btn-secondary btn-sm" style="padding:2px 6px; font-size:0.7rem;" onclick="proPdfStep(1)">▶</button>
+          <button type="button" class="btn btn-secondary btn-sm" style="padding:2px 6px; font-size:0.7rem;" onclick="proPdfZoom(-0.2)">−</button>
+          <span id="pro-pdf-zoom-lbl" style="font-size:0.7rem; color:#e2e8f0; min-width:34px; text-align:center;">100%</span>
+          <button type="button" class="btn btn-secondary btn-sm" style="padding:2px 6px; font-size:0.7rem;" onclick="proPdfZoom(0.2)">+</button>
+          <button type="button" class="btn btn-secondary btn-sm" style="padding:2px 6px; font-size:0.7rem;" onclick="proPdfReset()">⟲</button>
+          <button type="button" class="btn btn-secondary btn-sm" style="padding:2px 6px; font-size:0.7rem;" onclick="if(proPdfState.fileId || portalActiveFileId) openPdfInNewTab(proPdfState.fileId || portalActiveFileId)" title="Open in New Tab">↗</button>
+          <button type="button" class="btn btn-secondary btn-sm" style="padding:2px 6px; font-size:0.7rem;" onclick="toggleProRight()" title="Collapse PDF Panel">»</button>
+        </div>
+      </div>
+      <div id="pro-pdf-viewport">
+        <img id="pro-pdf-img" alt="Policy PDF Preview" style="display:none;" />
+        <div id="pro-pdf-empty" style="color:var(--text-muted); font-size:0.8rem;">Select a policy to preview PDF (Drag to pan, Scroll to zoom)</div>
+      </div>
+    </aside>
+  </div>
+</div>
+
+<!-- ── CONFIRMATION / END SESSION MODAL ────────────────── -->
+<div class="modal-overlay" id="confirm-modal">
+  <div class="modal-card">
+    <div class="modal-title">
+      <span id="modal-icon">⚠️</span>
+      <span id="modal-title-text">Confirm Action</span>
+    </div>
+    <div class="modal-desc" id="modal-desc-text">
+      Are you sure you want to proceed?
+    </div>
+    <div class="modal-actions">
+      <button class="btn btn-secondary" onclick="closeConfirmModal()">Cancel</button>
+      <button class="btn btn-success" id="modal-save-close-btn" style="display:none;">📊 Save Excel &amp; Close Session</button>
+      <button class="btn btn-remove" id="modal-confirm-btn" style="background:#dc2626; color:white; border-color:#ef4444;">Confirm</button>
+    </div>
+  </div>
+</div>
+
+<!-- ── WORKSTATION & MASTER EXCEL SETTINGS MODAL ─────────── -->
+<div class="modal-overlay" id="settings-modal" onclick="if(event.target===this) closeSettingsModal()">
+  <div class="settings-card">
+    <div class="modal-title" style="justify-content:space-between;">
+      <span>⚙️ Workstation &amp; Master Excel Settings</span>
+      <button class="btn btn-secondary btn-sm" onclick="closeSettingsModal()">✕</button>
+    </div>
+
+    <div class="settings-tabs">
+      <button type="button" class="settings-tab-btn is-active" data-stab="excel" onclick="switchSettingsTab('excel')">📊 Excel &amp; Files</button>
+      <button type="button" class="settings-tab-btn" data-stab="automation" onclick="switchSettingsTab('automation')">⚙️ Automation &amp; Accounts</button>
+      <button type="button" class="settings-tab-btn" data-stab="rules" onclick="switchSettingsTab('rules')">🧠 Learned Rules</button>
+    </div>
+
+    <!-- TAB 1: EXCEL & FILES -->
+    <div class="settings-tab-pane is-active" id="stab-excel">
+      <div style="font-size:0.76rem; color:var(--text-muted); margin-bottom:6px; font-weight:700; text-transform:uppercase; letter-spacing:0.05em;">
+        1. Workbook Storage Mode
+      </div>
+      <div class="opt-group">
+        <label class="opt-row">
+          <input type="radio" name="cfg-excel-mode" value="single_master" checked />
+          <div>
+            <div class="opt-title">📊 Single Master Excel File (Recommended)</div>
+            <div class="opt-desc">Always updates ONE continuous workbook in <code>data/</code> across every session (adds 1 blank row between sessions).</div>
+          </div>
+        </label>
+        <label class="opt-row">
+          <input type="radio" name="cfg-excel-mode" value="per_session" />
+          <div>
+            <div class="opt-title">📁 Separate Excel Per Session</div>
+            <div class="opt-desc">Creates a separate <code>data/session_excels/INWARD_&lt;session&gt;.xlsx</code> workbook for each session.</div>
+          </div>
+        </label>
+      </div>
+
+      <div style="font-size:0.76rem; color:var(--text-muted); margin-bottom:6px; font-weight:700; text-transform:uppercase; letter-spacing:0.05em;">
+        2. When Should Auto-Excel Update?
+      </div>
+      <div class="opt-group">
+        <label class="opt-row">
+          <input type="radio" name="cfg-excel-trigger" value="manual_and_close" checked />
+          <div>
+            <div class="opt-title">🖱️ When I Click Save/Sync OR Close Session</div>
+            <div class="opt-desc">Updates the workbook when you click <b>Save Auto-Excel</b>, <b>Sync Excel</b>, or <b>Save &amp; Close Session</b>.</div>
+          </div>
+        </label>
+        <label class="opt-row">
+          <input type="radio" name="cfg-excel-trigger" value="auto_on_complete" />
+          <div>
+            <div class="opt-title">⚡ Automatically When Unique ID is Captured + On Click/Close</div>
+            <div class="opt-desc">Writes/updates the Master Excel row automatically as soon as Unique ID is captured on <code>mineinsu.com</code>.</div>
+          </div>
+        </label>
+        <label class="opt-row">
+          <input type="radio" name="cfg-excel-trigger" value="manual_only" />
+          <div>
+            <div class="opt-title">✋ Manual Click Only</div>
+            <div class="opt-desc">Writes only when you explicitly click <b>Save Auto-Excel</b> or <b>Sync Excel</b>.</div>
+          </div>
+        </label>
+      </div>
+
+      <div style="display:flex; gap:12px; align-items:center; flex-wrap:wrap; margin-top:8px;">
+        <div class="control-group" style="flex:1; min-width:210px;">
+          <label style="white-space:nowrap;">Master File Name:</label>
+          <input type="text" class="text-input" id="cfg-excel-filename" value="AUTO_INWARD_SHEET.xlsx" style="width:100%;" />
+        </div>
+        <label style="display:flex; align-items:center; gap:7px; font-size:0.78rem; color:var(--text-muted); cursor:pointer;">
+          <input type="checkbox" id="cfg-keep-backups" style="accent-color:#10b981;" />
+          <span>Keep timestamp backup copies in <code>data/excel_backups/</code></span>
+        </label>
+      </div>
+    </div>
+
+    <!-- TAB 2: AUTOMATION & ACCOUNTS -->
+    <div class="settings-tab-pane" id="stab-automation">
+      <div class="opt-group" style="margin-bottom:12px;">
+        <label class="opt-row">
+          <input type="checkbox" id="cfg-cheque-ocr" style="accent-color:#10b981;" />
+          <div>
+            <div class="opt-title">💳 Auto-Detect Cheque Photos in Attachments (Background OCR) <span id="cfg-cheque-ocr-status" style="font-size:0.7rem; color:#94a3b8;"></span></div>
+            <div class="opt-desc">Hard switch: when ON, scans image attachments in background (all 4 rotations) to flip Payment Mode to <b>CHEQUE</b> and extract Bank/Date.</div>
+          </div>
+        </label>
+        <div class="opt-row" style="margin-top:8px; justify-content:space-between; align-items:center;">
+          <div>
+            <div class="opt-title">⚖️ Global Amount Tolerance (₹)</div>
+            <div class="opt-desc">Applies globally to Mail CO vs COMM PRE, OD+TP vs Net, Benchmark, and <code>mineinsu.com</code> Amount Guard. Default: <b>₹2</b>.</div>
+          </div>
+          <input type="number" id="cfg-amount-tol" min="0" max="50" step="1" value="2" style="width:74px; padding:4px 8px; background:#0f172a; color:#f8fafc; border:1px solid #334155; border-radius:6px; font-weight:700; text-align:center;" />
+        </div>
+        <div class="opt-row" style="margin-top:8px; justify-content:space-between; align-items:center;">
+          <div>
+            <div class="opt-title">📧 Gmail Account Index (for Open Mail)</div>
+            <div class="opt-desc">Leave blank for Auto (uses captured tab <code>/u/N/</code>), or set <code>0</code>, <code>1</code>, <code>2</code>... if Chrome opens a different default account.</div>
+          </div>
+          <input type="text" id="cfg-gmail-idx" placeholder="Auto" style="width:74px; padding:4px 8px; background:#0f172a; color:#f8fafc; border:1px solid #334155; border-radius:6px; font-weight:700; text-align:center;" />
+        </div>
+      </div>
+    </div>
+
+    <!-- TAB 3: LEARNED RULES -->
+    <div class="settings-tab-pane" id="stab-rules">
+      <div class="modal-section" style="margin-top:0;">
+        <h4>🧠 Auto-Correction Learning Engine (Learned Alias Rules)</h4>
+        <div id="learned-rules-list" style="max-height:280px; overflow-y:auto; display:flex; flex-direction:column; gap:6px; font-size:0.76rem; color:var(--text-muted);">
+          <span>Loading learned rules...</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="modal-actions">
+      <button class="btn btn-secondary" onclick="closeSettingsModal()">Cancel</button>
+      <button class="btn btn-success" onclick="saveSettingsModal()">✅ Save Settings</button>
+    </div>
+  </div>
+</div>
+
+<!-- Benchmark Report Modal (Beta v4 Pro) -->
+<div class="modal-overlay" id="benchmark-modal" onclick="if(event.target===this) closeBenchmarkModal()">
+  <div class="modal-card" style="max-width:780px; width:94%;">
+    <div class="modal-title" style="justify-content:space-between;">
+      <span>🧪 Beta v4 Excel ↔ PDF Benchmark Report</span>
+      <button class="btn btn-secondary btn-sm" onclick="closeBenchmarkModal()">✕</button>
+    </div>
+    <div id="benchmark-modal-body" style="max-height:62vh; overflow-y:auto; font-size:0.82rem; color:var(--text);">
+      Loading benchmark summary...
+    </div>
+    <div class="modal-actions" style="justify-content:space-between;">
+      <div style="display:flex; gap:8px;">
+        <button class="btn btn-primary btn-sm" id="btn-bench-replay" onclick="replayBenchmarkPdfs()">🔄 Replay Cached PDFs</button>
+        <button class="btn btn-secondary btn-sm" onclick="clearBenchmarkFailures()">🧹 Clear Failure Log</button>
+      </div>
+      <button class="btn btn-secondary btn-sm" onclick="closeBenchmarkModal()">Close</button>
+    </div>
+  </div>
+</div>
+
+<!-- Toast -->
+<div id="toast">📋 Copied to clipboard!</div>
+
+<script src="/static/js/constants.js?v=4.3"></script>
+<script src="/static/js/portal_setup.js?v=4.3"></script>
+<script src="/static/js/modals.js?v=4.3"></script>
+<script src="/static/js/card_renderer.js?v=4.3"></script>
+<script src="/static/js/api.js?v=4.3"></script>
+<script src="/static/js/workstation.js?v=4.3"></script>
+</body>
+</html>

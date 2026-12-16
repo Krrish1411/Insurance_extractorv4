@@ -1,0 +1,1005 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Insurance Extractor Studio — Beta v4 Pro</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cpath d='M32 4 L58 14 V34 C58 48 46 57 32 61 C18 57 6 48 6 34 V14 Z' fill='%232563eb' stroke='%2360a5fa' stroke-width='3'/%3E%3Cpath d='M20 33 L29 42 L45 23' fill='none' stroke='%23ffffff' stroke-width='6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E" />
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+<style>
+  :root {
+    --bg: #080d18;
+    --panel: #0f172a;
+    --panel-2: #162033;
+    --panel-3: #1e293b;
+    --border: rgba(148, 163, 184, 0.16);
+    --border-hi: rgba(96, 165, 250, 0.45);
+    --text: #f1f5f9;
+    --muted: #94a3b8;
+    --accent: #3b82f6;
+    --accent-2: #38bdf8;
+    --green: #10b981;
+    --amber: #f59e0b;
+    --red: #ef4444;
+    --base-font: 13px;
+    --cell-pad: 7px 9px;
+  }
+  body.theme-obsidian {
+    --bg: #030508;
+    --panel: #090d14;
+    --panel-2: #111827;
+    --panel-3: #1a2232;
+  }
+  body.theme-light {
+    --bg: #f1f5f9;
+    --panel: #ffffff;
+    --panel-2: #f8fafc;
+    --panel-3: #e2e8f0;
+    --border: rgba(15, 23, 42, 0.12);
+    --text: #0f172a;
+    --muted: #475569;
+  }
+  body.density-compact { --cell-pad: 4px 7px; }
+  body.density-spacious { --cell-pad: 10px 12px; }
+
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: 'Inter', system-ui, sans-serif;
+    font-size: var(--base-font);
+    background: var(--bg);
+    color: var(--text);
+    height: 100vh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  /* ── TOP STUDIO BAR ───────────────────────────────────────── */
+  .topbar {
+    height: 54px;
+    flex-shrink: 0;
+    background: var(--panel);
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 14px;
+    gap: 10px;
+  }
+  .brand { display: flex; align-items: center; gap: 9px; font-weight: 800; font-size: 14px; }
+  .brand-pill {
+    font-size: 10px; font-weight: 700; padding: 2px 7px; border-radius: 999px;
+    background: rgba(59,130,246,0.16); color: #60a5fa; border: 1px solid rgba(59,130,246,0.35);
+  }
+  .kpi-strip { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .kpi-chip {
+    font-size: 11px; padding: 3px 9px; border-radius: 7px;
+    background: var(--panel-2); border: 1px solid var(--border); color: var(--muted);
+  }
+  .kpi-chip b { color: var(--text); }
+  .search-wrap {
+    display: flex; align-items: center; gap: 6px;
+    background: var(--panel-2); border: 1px solid var(--border);
+    border-radius: 8px; padding: 4px 10px; min-width: 220px;
+  }
+  .search-wrap input {
+    background: transparent; border: 0; outline: 0; color: var(--text);
+    font-size: 12px; width: 100%;
+  }
+  .actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .btn {
+    border: 1px solid var(--border); background: var(--panel-2); color: var(--text);
+    border-radius: 7px; padding: 5px 10px; font-size: 11.5px; font-weight: 600;
+    cursor: pointer; display: inline-flex; align-items: center; gap: 5px;
+    text-decoration: none; transition: 0.12s ease;
+  }
+  .btn:hover { border-color: var(--accent-2); background: var(--panel-3); }
+  .btn-primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .btn-primary:hover { background: #2563eb; }
+  .btn-green { background: rgba(16,185,129,0.16); border-color: rgba(16,185,129,0.45); color: #34d399; }
+  .btn-amber { background: rgba(245,158,11,0.15); border-color: rgba(245,158,11,0.45); color: #fbbf24; }
+  .btn-red { background: rgba(239,68,68,0.15); border-color: rgba(239,68,68,0.45); color: #f87171; }
+
+  /* ── 3-PANE STUDIO SHELL ──────────────────────────────────── */
+  .studio-shell {
+    flex: 1;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: 260px minmax(0, 1fr) 480px;
+    gap: 10px;
+    padding: 10px;
+  }
+  body.hide-queue .studio-shell { grid-template-columns: minmax(0, 1fr) 480px; }
+  body.hide-queue .queue-pane { display: none; }
+  body.hide-pdf .studio-shell { grid-template-columns: 260px minmax(0, 1fr); }
+  body.hide-pdf .pdf-pane { display: none; }
+  body.hide-queue.hide-pdf .studio-shell { grid-template-columns: minmax(0, 1fr); }
+
+  .pane {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  /* ── LEFT QUEUE PANE ──────────────────────────────────────── */
+  .queue-head {
+    padding: 9px 10px; border-bottom: 1px solid var(--border);
+    display: flex; flex-direction: column; gap: 7px; background: var(--panel-2);
+  }
+  .q-tabs { display: flex; gap: 4px; }
+  .q-tab {
+    flex: 1; text-align: center; font-size: 11px; font-weight: 600;
+    padding: 4px 6px; border-radius: 6px; cursor: pointer;
+    background: var(--panel); border: 1px solid var(--border); color: var(--muted);
+  }
+  .q-tab.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .queue-list { flex: 1; overflow-y: auto; padding: 8px; display: flex; flex-direction: column; gap: 6px; }
+  .q-card {
+    padding: 8px 10px; border-radius: 9px; border: 1px solid var(--border);
+    background: var(--panel-2); cursor: pointer; transition: 0.12s;
+  }
+  .q-card:hover { border-color: var(--accent-2); }
+  .q-card.active { border-color: var(--accent); background: rgba(59,130,246,0.14); box-shadow: 0 0 0 1px rgba(59,130,246,0.35); }
+  .q-card.done { border-left: 3px solid var(--green); }
+
+  /* ── CENTER EDITOR PANE ───────────────────────────────────── */
+  .editor-scroll { flex: 1; overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+  .alert-banner {
+    padding: 8px 12px; border-radius: 9px; font-size: 12px;
+    display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;
+  }
+  .alert-err { background: rgba(239,68,68,0.13); border: 1px solid rgba(239,68,68,0.45); color: #fca5a5; }
+  .alert-warn { background: rgba(245,158,11,0.13); border: 1px solid rgba(245,158,11,0.45); color: #fde68a; }
+  .alert-ok { background: rgba(16,185,129,0.12); border: 1px solid rgba(16,185,129,0.4); color: #6ee7b7; }
+
+  .sec-box {
+    background: var(--panel-2); border: 1px solid var(--border);
+    border-radius: 10px; padding: 10px 12px;
+  }
+  .sec-title {
+    font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.05em;
+    color: var(--accent-2); margin-bottom: 8px; display: flex; justify-content: space-between; align-items: center;
+  }
+  .fields-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(185px, 1fr));
+    gap: 8px;
+  }
+  .f-cell {
+    background: var(--panel); border: 1px solid var(--border);
+    border-radius: 8px; padding: var(--cell-pad);
+    display: flex; flex-direction: column; gap: 3px;
+  }
+  .f-cell.edited { border-color: rgba(250,204,21,0.65); background: rgba(250,204,21,0.06); }
+  .f-lbl {
+    display: flex; justify-content: space-between; align-items: center;
+    font-size: 10px; font-weight: 700; color: var(--muted); text-transform: uppercase;
+  }
+  .f-lbl button {
+    background: transparent; border: 0; color: var(--muted); cursor: pointer;
+    font-size: 11px; padding: 0 2px;
+  }
+  .f-lbl button:hover { color: var(--accent-2); }
+  .f-inp, .f-sel {
+    width: 100%; background: transparent; border: 0; border-bottom: 1px solid transparent;
+    color: var(--text); font-size: 12.5px; font-weight: 600; outline: 0; padding: 2px 0;
+    font-family: inherit;
+  }
+  .f-inp:focus, .f-sel:focus { border-bottom-color: var(--accent); }
+  .f-sel option { background: var(--panel); color: var(--text); }
+
+  /* ── RIGHT PDF HAND-PAN & ZOOM PANE ───────────────────────── */
+  .pdf-toolbar {
+    padding: 7px 10px; background: var(--panel-2); border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap;
+  }
+  .pdf-viewport {
+    flex: 1; position: relative; overflow: hidden;
+    background: #050811; display: flex; align-items: flex-start; justify-content: center;
+    user-select: none;
+  }
+  .pdf-viewport.pan-ready { cursor: grab; }
+  .pdf-viewport.pan-dragging { cursor: grabbing; }
+  #pdf-stage {
+    transform-origin: center top;
+    transition: transform 0.04s linear;
+    padding: 10px;
+  }
+  #pdf-page-img {
+    max-width: 100%; height: auto; display: block;
+    border-radius: 4px; box-shadow: 0 8px 30px rgba(0,0,0,0.6);
+    pointer-events: none;
+  }
+
+  /* ── MODAL ────────────────────────────────────────────────── */
+  .modal-bg {
+    position: fixed; inset: 0; background: rgba(0,0,0,0.68); z-index: 9999;
+    display: none; align-items: center; justify-content: center;
+  }
+  .modal-bg.open { display: flex; }
+  .modal-box {
+    width: min(680px, 94vw); max-height: 86vh; overflow-y: auto;
+    background: var(--panel); border: 1px solid var(--border-hi);
+    border-radius: 14px; padding: 16px 18px; display: flex; flex-direction: column; gap: 12px;
+  }
+  .opt-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 8px; }
+  .opt-card {
+    background: var(--panel-2); border: 1px solid var(--border); border-radius: 8px; padding: 9px;
+    display: flex; flex-direction: column; gap: 5px;
+  }
+  #toast {
+    position: fixed; bottom: 16px; right: 16px; z-index: 99999;
+    background: #0f172a; color: #f8fafc; border: 1px solid var(--border-hi);
+    padding: 8px 14px; border-radius: 9px; font-size: 12px; font-weight: 600;
+    display: none; box-shadow: 0 10px 28px rgba(0,0,0,0.45);
+  }
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand">
+    <span>🛡️ Insurance Studio</span>
+    <span class="brand-pill">BETA v4 &bull; :5052</span>
+    <div class="kpi-strip">
+      <span class="kpi-chip" id="kpi-cases"><b>0</b> Cases</span>
+      <span class="kpi-chip" id="kpi-done"><b>0</b> Done</span>
+      <span class="kpi-chip" id="kpi-excel">Excel: <b>0</b> rows</span>
+    </div>
+  </div>
+
+  <div class="search-wrap">
+    <span>🔍</span>
+    <input type="text" id="q-search" placeholder="Filter Client, Reg No, Policy, TPA..." oninput="renderQueue()" />
+  </div>
+
+  <div class="actions">
+    <input type="file" id="studio-file-input" accept=".pdf" multiple style="display:none;" />
+    <button class="btn btn-primary" onclick="document.getElementById('studio-file-input').click()">➕ Add PDFs</button>
+    <button class="btn btn-green" onclick="copyAllRows()">📋 Copy All</button>
+    <button class="btn btn-green" onclick="syncExcel()">📊 Sync Excel</button>
+    <button class="btn" onclick="openSettings()">⚙️ Settings &amp; UI</button>
+    <button class="btn btn-red" onclick="endSession()">🔚 End</button>
+    <a class="btn" href="/">← Classic UI</a>
+  </div>
+</header>
+
+<main class="studio-shell">
+  <!-- LEFT: QUEUE RAIL -->
+  <section class="pane queue-pane">
+    <div class="queue-head">
+      <div class="q-tabs">
+        <div class="q-tab active" data-qf="all" onclick="setQFilter('all')">All</div>
+        <div class="q-tab" data-qf="pending" onclick="setQFilter('pending')">Pending</div>
+        <div class="q-tab" data-qf="done" onclick="setQFilter('done')">Done</div>
+      </div>
+      <div style="display:flex; gap:5px;">
+        <button class="btn" style="flex:1; justify-content:center;" onclick="stepPolicy(-1)">◀ Prev</button>
+        <button class="btn btn-primary" style="flex:1; justify-content:center;" onclick="jumpNextPending()">Next Pending ▶</button>
+      </div>
+    </div>
+    <div class="queue-list" id="queue-list"></div>
+  </section>
+
+  <!-- CENTER: GROUPED EXCEPTION-FIRST WORKSPACE -->
+  <section class="pane">
+    <div class="editor-scroll" id="editor-pane">
+      <div style="text-align:center; padding:60px 20px; color:var(--muted);">
+        <h2>Drop Policy PDFs or send from Gmail</h2>
+        <p>Studio loads your active session automatically with grouped fields &amp; Hand-Pan PDF preview.</p>
+        <button class="btn btn-primary" onclick="document.getElementById('studio-file-input').click()">➕ Select Policy PDFs</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- RIGHT: LIVE HAND-PAN + ZOOM PDF VIEWER -->
+  <section class="pane pdf-pane">
+    <div class="pdf-toolbar">
+      <div style="display:flex; align-items:center; gap:4px;">
+        <button class="btn" onclick="pdfZoom(-0.2)">➖</button>
+        <span id="pdf-zoom-lbl" style="font-size:11px; font-weight:700; min-width:42px; text-align:center;">100%</span>
+        <button class="btn" onclick="pdfZoom(0.2)">➕</button>
+        <button class="btn" onclick="pdfResetZoom()">Fit</button>
+        <button class="btn btn-primary" id="btn-hand-pan" title="Drag PDF with Hand when zoomed">✋ Hand</button>
+      </div>
+      <div style="display:flex; align-items:center; gap:4px;">
+        <button class="btn" onclick="stepPdfPage(-1)">◀</button>
+        <span id="pdf-page-lbl" style="font-size:11px; color:var(--muted);">1 / 1</span>
+        <button class="btn" onclick="stepPdfPage(1)">▶</button>
+        <button class="btn" onclick="openPdfFullTab()">↗ Tab</button>
+      </div>
+    </div>
+    <div class="pdf-viewport pan-ready" id="pdf-viewport">
+      <div id="pdf-stage">
+        <img id="pdf-page-img" alt="Select a policy to preview PDF" />
+      </div>
+    </div>
+  </section>
+</main>
+
+<!-- COMPREHENSIVE SETTINGS & UI/UX CUSTOMIZATION MODAL -->
+<div class="modal-bg" id="settings-modal" onclick="if(event.target===this) closeSettings()">
+  <div class="modal-box">
+    <div style="display:flex; justify-content:space-between; align-items:center;">
+      <h3 style="margin:0;">⚙️ Studio Settings &amp; UI/UX Customization</h3>
+      <button class="btn" onclick="closeSettings()">✕</button>
+    </div>
+
+    <div class="sec-title" style="margin-bottom:2px;">🎨 UI / UX Appearance</div>
+    <div class="opt-grid">
+      <div class="opt-card">
+        <label style="font-size:11px; color:var(--muted);">Theme</label>
+        <select class="f-sel" id="ui-theme" onchange="applyUiPrefs()">
+          <option value="slate">Midnight Slate (Default)</option>
+          <option value="obsidian">Pure Obsidian</option>
+          <option value="light">Crisp Light Mode</option>
+        </select>
+      </div>
+      <div class="opt-card">
+        <label style="font-size:11px; color:var(--muted);">Density</label>
+        <select class="f-sel" id="ui-density" onchange="applyUiPrefs()">
+          <option value="balanced">Balanced</option>
+          <option value="compact">Compact (More on screen)</option>
+          <option value="spacious">Spacious</option>
+        </select>
+      </div>
+      <div class="opt-card">
+        <label style="font-size:11px; color:var(--muted);">Font Size</label>
+        <select class="f-sel" id="ui-font" onchange="applyUiPrefs()">
+          <option value="12px">Small (12px)</option>
+          <option value="13px">Normal (13px)</option>
+          <option value="14px">Large (14px)</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="opt-grid">
+      <label class="opt-card" style="flex-direction:row; align-items:center; gap:8px; cursor:pointer;">
+        <input type="checkbox" id="ui-show-queue" checked onchange="applyUiPrefs()" />
+        <span>Show Left Queue Rail</span>
+      </label>
+      <label class="opt-card" style="flex-direction:row; align-items:center; gap:8px; cursor:pointer;">
+        <input type="checkbox" id="ui-show-pdf" checked onchange="applyUiPrefs()" />
+        <span>Show Right Hand-Pan PDF</span>
+      </label>
+      <label class="opt-card" style="flex-direction:row; align-items:center; gap:8px; cursor:pointer;">
+        <input type="checkbox" id="ui-hide-portal-100" checked onchange="applyUiPrefs()" />
+        <span>Hide Portal Bar at 100%</span>
+      </label>
+      <label class="opt-card" style="flex-direction:row; align-items:center; gap:8px; cursor:pointer;">
+        <input type="checkbox" id="ui-show-tsv" onchange="applyUiPrefs()" />
+        <span>Show Bottom Excel TSV</span>
+      </label>
+    </div>
+
+    <div class="sec-title" style="margin-top:6px; margin-bottom:2px;">📊 Excel &amp; Workflow Settings</div>
+    <div class="opt-grid">
+      <div class="opt-card">
+        <label style="font-size:11px; color:var(--muted);">Auto-Excel Mode</label>
+        <select class="f-sel" id="ws-excel-mode">
+          <option value="single_master">Single Master File</option>
+          <option value="per_session">Per-Session File</option>
+        </select>
+      </div>
+      <div class="opt-card">
+        <label style="font-size:11px; color:var(--muted);">Master Workbook Name</label>
+        <input class="f-inp" id="ws-excel-file" value="AUTO_INWARD_SHEET.xlsx" />
+      </div>
+      <label class="opt-card" style="flex-direction:row; align-items:center; gap:8px; cursor:pointer;">
+        <input type="checkbox" id="ws-cheque-ocr" />
+        <span>Auto-Detect Cheque Photos (OCR)</span>
+      </label>
+      <div class="opt-card">
+        <label style="font-size:11px; color:var(--muted);">Amount Tolerance (₹)</label>
+        <input class="f-inp" type="number" min="0" max="50" step="1" id="ws-amount-tol" value="2" />
+      </div>
+    </div>
+
+    <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:6px;">
+      <button class="btn" onclick="closeSettings()">Close</button>
+      <button class="btn btn-primary" onclick="saveBackendSettings()">✅ Save Workflow Settings</button>
+    </div>
+  </div>
+</div>
+
+<div id="toast"></div>
+
+<script>
+let sessionId = "";
+let policies = [];
+let activeFileId = "";
+let qFilter = "all";
+let PORTAL_MASTERS = { companies: [], insurance_types: [], products_by_company: {}, makes: {} };
+let expandedPortal = new Set();
+
+// PDF Hand-Pan + Zoom state
+let pdfCurPage = 1, pdfTotalPages = 1, pdfScale = 1, pdfPanX = 0, pdfPanY = 0;
+let pdfLoadedFile = "";
+let isPanning = false, panStartX = 0, panStartY = 0;
+
+const UI_PREFS_KEY = "ins_studio_ui_prefs";
+let uiPrefs = { theme: "slate", density: "balanced", font: "13px", showQueue: true, showPdf: true, hidePortal100: true, showTsv: false };
+try { uiPrefs = { ...uiPrefs, ...(JSON.parse(localStorage.getItem(UI_PREFS_KEY) || "{}")) }; } catch {}
+
+function applyUiPrefs(saveFromDom = true) {
+  if (saveFromDom && document.getElementById("ui-theme")) {
+    uiPrefs = {
+      theme: document.getElementById("ui-theme").value,
+      density: document.getElementById("ui-density").value,
+      font: document.getElementById("ui-font").value,
+      showQueue: document.getElementById("ui-show-queue").checked,
+      showPdf: document.getElementById("ui-show-pdf").checked,
+      hidePortal100: document.getElementById("ui-hide-portal-100").checked,
+      showTsv: document.getElementById("ui-show-tsv").checked,
+    };
+    localStorage.setItem(UI_PREFS_KEY, JSON.stringify(uiPrefs));
+  }
+  document.body.classList.remove("theme-obsidian", "theme-light", "density-compact", "density-spacious", "hide-queue", "hide-pdf");
+  if (uiPrefs.theme === "obsidian") document.body.classList.add("theme-obsidian");
+  if (uiPrefs.theme === "light") document.body.classList.add("theme-light");
+  if (uiPrefs.density === "compact") document.body.classList.add("density-compact");
+  if (uiPrefs.density === "spacious") document.body.classList.add("density-spacious");
+  if (!uiPrefs.showQueue) document.body.classList.add("hide-queue");
+  if (!uiPrefs.showPdf) document.body.classList.add("hide-pdf");
+  document.documentElement.style.setProperty("--base-font", uiPrefs.font || "13px");
+  if (policies.length) renderEditor();
+}
+
+function esc(s) {
+  return String(s ?? "").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
+}
+function toast(msg) {
+  const t = document.getElementById("toast");
+  t.innerHTML = msg;
+  t.style.display = "block";
+  clearTimeout(window._stToast);
+  window._stToast = setTimeout(() => { t.style.display = "none"; }, 2400);
+}
+function copyVal(v, lbl) {
+  if (!v) return;
+  navigator.clipboard.writeText(String(v)).then(() => toast(`📋 Copied ${lbl}: <b>${esc(v)}</b>`));
+}
+function normStr(s) { return String(s || "").toLowerCase().replace(/[^a-z0-9]/g, ""); }
+
+function inferPortalType(p) {
+  const pm = p.portal_mapping || {};
+  if (pm.insurance_type) return pm.insurance_type;
+  const f = p.fields || {};
+  const prod = String(f.prod || "").trim();
+  const sub = String(f.sub_product || "").toLowerCase();
+  if (prod === "Motor") return (sub.includes("2w") || sub.includes("tw") || ["SCOOTER","BIKE","ELECTRIC"].includes(String(f.tw_type||"").toUpperCase())) ? "Motor - TW" : "Motor - pvt";
+  if (prod === "Commercial") return /\bmis[c\s\-]*d\b/i.test(sub) ? "Motor - Mis D" : (sub.includes("3w") ? "Motor 3 Whlr" : "Motor - GCV");
+  if (prod === "SME") {
+    if (sub.includes("wc")) return "WC";
+    if (sub.includes("marine")) return "Marine Cargo";
+    if (sub.includes("burgl")) return "Burglary";
+    return "Fire";
+  }
+  if (prod === "Health") return sub.includes("travel") ? "Travel Insurance" : (/\bpa\b/.test(sub) ? "PA" : "Health Insurance");
+  return "";
+}
+function stripCoSuffix(s) {
+  return String(s || "").toLowerCase().replace(/\b(general|insurance|company|limited|ltd|co|india|allied)\b/g, "").replace(/[^a-z0-9]/g, "");
+}
+const PORTAL_CO_ALIASES = {
+  kotakmahindra: "Zurich Kotak General Insurance Company Limited",
+  futuregenerali: "Generali Central Insurance Co. Ltd.",
+  reliance: "IndusInd General Insurance Company Limited",
+};
+function findPortalBuckets(p, insType) {
+  const pbc = PORTAL_MASTERS.products_by_company || {};
+  const coRaw = String((p.fields && p.fields.ins_com) || "").trim();
+  const coN = normStr(coRaw);
+  const coB = stripCoSuffix(coRaw);
+  let coKey = Object.keys(pbc).find(k => normStr(k) === coN);
+  if (!coKey && coB && PORTAL_CO_ALIASES[coB] && pbc[PORTAL_CO_ALIASES[coB]]) {
+    coKey = PORTAL_CO_ALIASES[coB];
+  }
+  if (!coKey && coB) {
+    coKey = Object.keys(pbc).find(k => {
+      const kb = stripCoSuffix(k);
+      return kb && (kb === coB || (coB.length >= 4 && kb.includes(coB)) || (kb.length >= 4 && coB.includes(kb)));
+    });
+  }
+  const buckets = coKey ? (pbc[coKey] || []) : [];
+  return buckets.filter(b => !insType || normStr(b.insurance_type) === normStr(insType));
+}
+function inferPortalSubType(p, insType, subTypes) {
+  const pm = p.portal_mapping || {};
+  if (pm.insurance_sub_type && (!subTypes.length || subTypes.includes(pm.insurance_sub_type))) return pm.insurance_sub_type;
+  if (!subTypes.length) return "";
+  const f = p.fields || {};
+  const sub = String(f.sub_product || "").toLowerCase();
+  const hm = Array.isArray(f.health_members) ? f.health_members : [];
+  if (insType === "Health Insurance") {
+    const pref = (sub.includes("floater") || sub.includes("family") || hm.length > 1) ? "Family Floater" : "Family Individual";
+    if (subTypes.includes(pref)) return pref;
+  }
+  if (insType === "Fire") {
+    const prefFire = subTypes.find(s => /^preff?ered$/i.test(s));
+    if (prefFire) return prefFire;
+  }
+  return subTypes[0] || "";
+}
+function inferPortalProduct(p, insType, insSubType = "") {
+  const pm = p.portal_mapping || {};
+  if (pm.product_name) return pm.product_name;
+  const f = p.fields || {};
+  const co = String(f.ins_com || "").toLowerCase();
+  const sub = String(f.sub_product || "").toLowerCase();
+  const tw = String(f.tw_type || "").toUpperCase();
+  if (insType === "WC") return "Workmen Compensation Insurance";
+  if (insType === "Health Insurance" && co.includes("tata") && sub.includes("medicare")) {
+    return insSubType === "Family Floater" ? "Tata AIG Medicare Family Floater" : "Tata AIG MediCare";
+  }
+  if (insType === "Motor - pvt") return (sub.includes("tp")||sub.includes("liability")) ? "Pvt Car - Liability" : ((sub.includes("sa od")||sub.includes("od only")) ? "Pvt Car - OD Only" : "Private Car Package");
+  if (insType === "Motor - TW") {
+    if (sub.includes("tp")||sub.includes("liability")) return "Two Wheeler Liability";
+    if (sub.includes("sa od")||sub.includes("od only")) return "Two Wheeler - Only OD";
+    return "Two Wheeler Package";
+  }
+  if (insType === "Motor - GCV") return (sub.includes("tp")||sub.includes("liability")) ? "GCV - Public - Liability" : "GCV - Public - Package";
+  if (insType === "Motor - Mis D") return (sub.includes("tp")||sub.includes("liability")) ? "Misc D - Liability" : "Misc D - Package";
+  return "";
+}
+function portalReadiness(p) {
+  const f = p.fields || {};
+  const insType = inferPortalType(p);
+  const buckets = findPortalBuckets(p, insType);
+  const subTypes = [...new Set(buckets.map(b => String(b.sub_type || "").trim()).filter(Boolean))];
+  const insSubType = inferPortalSubType(p, insType, subTypes);
+  const prodName = inferPortalProduct(p, insType, insSubType);
+  const isVeh = f.prod === "Motor" || f.prod === "Commercial";
+  const pMake = (p.portal_mapping && p.portal_mapping.portal_make) || f.portal_make || f.make || "";
+  const pModel = (p.portal_mapping && p.portal_mapping.portal_model) || f.portal_model || f.model || "";
+  const checks = [["Company", f.ins_com], ["TPA/BA", p.tpa_code], ["Portal Type", insType], ["Portal Product", prodName], ["Policy No", f.policy_no], ["Start Date", f.start_date], ["Expiry", f.expiry], ["Total Pre", f.total_pre]];
+  if (isVeh) checks.push(["Make", pMake], ["Model", pModel], ["Reg No", f.reg_no], ["Fuel", f.fuel], ["CC/GVW", f.cc], ["MFG Yr", f.mfg_year], ["Engine", f.engine_no], ["Chassis", f.chassis_no]);
+  const missing = checks.filter(([,v]) => !String(v||"").trim() || /^(pending|blank|na|n\/a)$/i.test(String(v).trim())).map(([k])=>k);
+  return { pct: Math.round(((checks.length - missing.length) / checks.length) * 100), missing, insType, insSubType, subTypes, prodName, pMake, pModel, isVeh };
+}
+
+function setQFilter(f) {
+  qFilter = f;
+  document.querySelectorAll(".q-tab").forEach(el => el.classList.toggle("active", el.dataset.qf === f));
+  renderQueue();
+}
+
+function renderQueue() {
+  const qEl = document.getElementById("queue-list");
+  const search = (document.getElementById("q-search").value || "").toLowerCase().trim();
+  const doneCount = policies.filter(p => p.unique_id).length;
+  document.getElementById("kpi-cases").innerHTML = `<b>${policies.length}</b> Cases`;
+  document.getElementById("kpi-done").innerHTML = `<b>${doneCount}</b> Done`;
+
+  const list = policies.filter(p => {
+    if (qFilter === "pending" && p.unique_id) return false;
+    if (qFilter === "done" && !p.unique_id) return false;
+    if (!search) return true;
+    const f = p.fields || {};
+    return [f.client_name, f.reg_no, f.policy_no, p.tpa_code, p.filename].some(x => String(x||"").toLowerCase().includes(search));
+  });
+
+  qEl.innerHTML = list.map(p => {
+    const f = p.fields || {};
+    const r = portalReadiness(p);
+    const v = p.validation || {};
+    const errCnt = (v.errors || []).length;
+    const badge = p.unique_id ? `<span style="color:#34d399;">✅ ${esc(p.unique_id)}</span>` : (errCnt ? `<span style="color:#f87171;">🔴 ${errCnt} Err</span>` : (r.missing.length===0 ? `<span style="color:#34d399;">🟢 100%</span>` : `<span style="color:#fbbf24;">🟡 ${r.pct}%</span>`));
+    return `
+      <div class="q-card ${p.file_id === activeFileId ? 'active' : ''} ${p.unique_id ? 'done' : ''}" onclick="selectPolicy('${p.file_id}')">
+        <div style="display:flex; justify-content:space-between; font-size:11px; margin-bottom:2px;">
+          <b>#${p.case_seq || 1}</b>${badge}
+        </div>
+        <div style="font-weight:700; font-size:12px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${esc(f.client_name || p.filename)}</div>
+        <div style="font-size:10.5px; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${esc(f.reg_no || f.policy_no || '')} &bull; ${esc(p.tpa_code || 'No TPA')}</div>
+      </div>`;
+  }).join("") || `<div style="padding:14px; color:var(--muted); text-align:center;">No matching policies</div>`;
+}
+
+function fieldInputCell(p, key, label, type = "text", opts = null) {
+  const f = p.fields || {};
+  const val = f[key] ?? "";
+  const isMod = p.edited_fields && p.edited_fields[key];
+  let ctrl = "";
+  if (opts) {
+    ctrl = `<select class="f-sel" onchange="saveField('${p.file_id}','${key}',this.value)">${opts.map(o => `<option value="${esc(o)}" ${String(o)===String(val)?'selected':''}>${esc(o || '--')}</option>`).join("")}</select>`;
+  } else {
+    ctrl = `<input class="f-inp" type="${type}" value="${esc(val)}" onchange="saveField('${p.file_id}','${key}',this.value)" />`;
+  }
+  return `
+    <div class="f-cell ${isMod ? 'edited' : ''}">
+      <div class="f-lbl"><span>${esc(label)}</span><button title="Copy" onclick="copyVal(this.closest('.f-cell').querySelector('input,select').value, '${esc(label)}')">📋</button></div>
+      ${ctrl}
+    </div>`;
+}
+
+function renderEditor() {
+  const ed = document.getElementById("editor-pane");
+  const p = policies.find(x => x.file_id === activeFileId) || policies[0];
+  if (!p) return;
+  activeFileId = p.file_id;
+  const f = p.fields || {};
+  const r = portalReadiness(p);
+  const v = p.validation || {};
+  const errs = v.errors || [];
+  const warns = v.warnings || [];
+  const showPortalBar = !uiPrefs.hidePortal100 || r.missing.length > 0 || expandedPortal.has(p.file_id);
+
+  const prodOpts = [];
+  findPortalBuckets(p, r.insType).forEach(b => {
+    if (r.insSubType && b.sub_type && normStr(b.sub_type) !== normStr(r.insSubType)) return;
+    (b.products||[]).forEach(pr => { if (!prodOpts.includes(pr)) prodOpts.push(pr); });
+  });
+  if (r.prodName && !prodOpts.includes(r.prodName)) prodOpts.unshift(r.prodName);
+  const makesList = Object.keys(PORTAL_MASTERS.makes || {});
+  if (r.pMake && !makesList.includes(r.pMake)) makesList.unshift(r.pMake);
+  const modelsList = (PORTAL_MASTERS.makes && PORTAL_MASTERS.makes[r.pMake]) ? [...PORTAL_MASTERS.makes[r.pMake]] : [];
+  if (r.pModel && !modelsList.includes(r.pModel)) modelsList.unshift(r.pModel);
+
+  const bannerCls = errs.length ? "alert-err" : (warns.length || r.missing.length ? "alert-warn" : "alert-ok");
+  const bannerMsg = errs.length ? `🔴 ${errs.join(" • ")}` : (warns.length ? `⚠️ ${warns.join(" • ")}` : "✅ All Cross-Checks Passed");
+
+  ed.innerHTML = `
+    <div class="alert-banner ${bannerCls}">
+      <div><b>#${p.case_seq || 1} ${esc(f.client_name || p.filename)}</b> &mdash; ${esc(bannerMsg)}</div>
+      <div style="display:flex; gap:6px; align-items:center;">
+        <span class="btn" style="padding:3px 8px;" onclick="expandedPortal.has('${p.file_id}')?expandedPortal.delete('${p.file_id}'):expandedPortal.add('${p.file_id}'); renderEditor();">
+          ${r.missing.length===0 ? '🟢 100% Portal Ready' : `🟡 Portal ${r.pct}%`}
+        </span>
+        <button class="btn btn-primary" onclick="writeAutoExcel('${p.file_id}')">${p.excel_row_num ? `✅ Excel #${p.excel_row_num}` : '📊 Save Excel'}</button>
+        <button class="btn btn-red" onclick="removePolicy('${p.file_id}')">✖</button>
+      </div>
+    </div>
+
+    ${showPortalBar ? `
+      <div class="sec-box" style="border-color:rgba(99,102,241,0.45);">
+        <div class="sec-title"><span>🌐 MineInsu Portal Setup</span><span>${r.missing.length===0?'100% Ready ✅':'Missing: '+esc(r.missing.join(', '))}</span></div>
+        <div class="fields-grid">
+          <div class="f-cell"><div class="f-lbl">Portal Type</div>
+            <select class="f-sel" id="st-pm-type" onchange="savePortalMap('${p.file_id}','type')">
+              <option value="">-- Select --</option>
+              ${(PORTAL_MASTERS.insurance_types||["Motor - pvt","Motor - TW","Motor - GCV","Motor - Mis D","Health Insurance","Travel Insurance","WC","Fire"]).map(t=>`<option value="${esc(t)}" ${t===r.insType?'selected':''}>${esc(t)}</option>`).join("")}
+            </select>
+          </div>
+          ${r.subTypes && r.subTypes.length ? `
+            <div class="f-cell"><div class="f-lbl">Portal Sub-Type</div>
+              <select class="f-sel" id="st-pm-subtype" onchange="savePortalMap('${p.file_id}','subtype')">
+                ${r.subTypes.map(st=>`<option value="${esc(st)}" ${st===r.insSubType?'selected':''}>${esc(st)}</option>`).join("")}
+              </select>
+            </div>
+          ` : ''}
+          <div class="f-cell" style="grid-column:span 2;"><div class="f-lbl">Portal Product</div>
+            <select class="f-sel" id="st-pm-prod" onchange="savePortalMap('${p.file_id}','prod')">
+              <option value="">-- Select Portal Product --</option>
+              ${prodOpts.map(pr=>`<option value="${esc(pr)}" ${pr===r.prodName?'selected':''}>${esc(pr)}</option>`).join("")}
+            </select>
+          </div>
+          ${r.isVeh ? `
+            <div class="f-cell"><div class="f-lbl">Portal Make</div>
+              <select class="f-sel" id="st-pm-make" onchange="savePortalMap('${p.file_id}','make')">
+                <option value="">-- Select --</option>
+                ${makesList.map(m=>`<option value="${esc(m)}" ${m===r.pMake?'selected':''}>${esc(m)}</option>`).join("")}
+              </select>
+            </div>
+            <div class="f-cell"><div class="f-lbl">Portal Model</div>
+              <select class="f-sel" id="st-pm-model" onchange="savePortalMap('${p.file_id}','model')">
+                <option value="">-- Select --</option>
+                ${modelsList.map(m=>`<option value="${esc(m)}" ${m===r.pModel?'selected':''}>${esc(m)}</option>`).join("")}
+              </select>
+            </div>
+          ` : ''}
+        </div>
+      </div>
+    ` : ''}
+
+    <div class="sec-box">
+      <div class="sec-title"><span>📋 1. Client, Agency &amp; Policy</span><span>${p.unique_id ? `🆔 ID: ${esc(p.unique_id)}` : ''} ${p.client_group_code ? `👤 Grp: ${esc(p.client_group_code)}` : ''}</span></div>
+      <div class="fields-grid">
+        ${fieldInputCell(p, "client_name", "Client Name")}
+        ${fieldInputCell(p, "policy_no", "Policy No")}
+        ${fieldInputCell(p, "ins_com", "Insurance Company")}
+        <div class="f-cell"><div class="f-lbl"><span>TPA Code</span><button onclick="copyVal('${esc(p.tpa_code||'')}','TPA')">📋</button></div>
+          <input class="f-inp" value="${esc(p.tpa_code||'')}" onchange="setTpa('${p.file_id}',this.value)" /></div>
+        ${fieldInputCell(p, "intermediary", "Agency Name")}
+        ${fieldInputCell(p, "prod", "Product", "text", ["Motor","Commercial","Health","SME"])}
+        ${fieldInputCell(p, "sub_product", "Sub-Product")}
+        ${fieldInputCell(p, "start_date", "Start Date")}
+        ${fieldInputCell(p, "expiry", "Expiry Date")}
+      </div>
+    </div>
+
+    ${r.isVeh ? `
+      <div class="sec-box">
+        <div class="sec-title"><span>🚗 2. Vehicle &amp; Coverage</span><span>${esc(f.tw_type || '')}</span></div>
+        <div class="fields-grid">
+          ${fieldInputCell(p, "reg_no", "Reg No")}
+          ${fieldInputCell(p, "make", "Make (Excel)")}
+          ${fieldInputCell(p, "model", "Model (Excel)")}
+          ${fieldInputCell(p, "fuel", "Fuel")}
+          ${fieldInputCell(p, "cc", "CC / GVW")}
+          ${fieldInputCell(p, "mfg_year", "MFG Year")}
+          ${fieldInputCell(p, "tw_type", "TW Type", "text", ["","SCOOTER","BIKE","ELECTRIC"])}
+          ${fieldInputCell(p, "ncb", "NCB %")}
+          ${fieldInputCell(p, "sum_idv", "IDV / Sum Ins")}
+          ${fieldInputCell(p, "engine_no", "Engine No")}
+          ${fieldInputCell(p, "chassis_no", "Chassis No")}
+        </div>
+      </div>
+    ` : ''}
+
+    <div class="sec-box">
+      <div class="sec-title"><span>💰 3. Premiums, Remarks &amp; Payment</span><span>${esc(f.comm_rule || '')}</span></div>
+      <div class="fields-grid">
+        ${fieldInputCell(p, "od", "OD Premium")}
+        ${fieldInputCell(p, "tp", "TP Premium")}
+        ${fieldInputCell(p, "net_amount", "Net Amount")}
+        ${fieldInputCell(p, "total_pre", "Total / Gross")}
+        ${fieldInputCell(p, "comm_pre", "Comm Pre")}
+        ${fieldInputCell(p, "discount", "Discount %")}
+        ${fieldInputCell(p, "office_remark", "Office Remark")}
+        ${fieldInputCell(p, "payment_mode", "Payment Mode", "text", ["ONLINE","CHEQUE","CASH"])}
+      </div>
+      ${String(f.payment_mode||"").toUpperCase()==="CHEQUE" ? `
+        <div class="fields-grid" style="margin-top:8px;">
+          ${fieldInputCell(p, "bank_name", "Bank Name")}
+          ${fieldInputCell(p, "chq_no", "Cheque No")}
+          ${fieldInputCell(p, "chq_date", "Cheque Date")}
+          ${fieldInputCell(p, "chq_amount", "Cheque Amt")}
+        </div>` : ''}
+    </div>
+
+    <div class="sec-box">
+      <div class="sec-title"><span>📝 4. Notes &amp; Mail Context</span><button class="btn" onclick="copyVal('${esc((p.mis_row||[]).slice(1).join('\\t'))}','Row TSV')">📋 Copy Row</button></div>
+      <div style="display:flex; flex-direction:column; gap:6px;">
+        <input class="f-inp" style="background:var(--panel); padding:6px 8px; border-radius:6px; border:1px solid var(--border);" placeholder="Personal Note (auto-saves)..." value="${esc(p.user_note||'')}" oninput="autoSaveNote('${p.file_id}',this.value)" />
+        <div style="font-size:11px; color:var(--muted);">Mail: ${esc(p.mail_subject || 'None')}</div>
+        ${uiPrefs.showTsv ? `<div style="font-family:'JetBrains Mono',monospace; font-size:10.5px; color:var(--muted); background:var(--panel); padding:6px; border-radius:6px; overflow-x:auto;">${esc((p.mis_row||[]).join(' | '))}</div>` : ''}
+      </div>
+    </div>
+  `;
+
+  loadPdfPreview(p.file_id);
+}
+
+async function selectPolicy(fileId) {
+  activeFileId = fileId;
+  fetch("/api/case/set-active", { method: "POST", headers: {"Content-Type":"application/json"}, body: JSON.stringify({ session_id: sessionId, file_id: fileId }) }).catch(()=>{});
+  renderQueue();
+  renderEditor();
+}
+function stepPolicy(delta) {
+  if (!policies.length) return;
+  const idx = Math.max(0, policies.findIndex(p => p.file_id === activeFileId));
+  selectPolicy(policies[(idx + delta + policies.length) % policies.length].file_id);
+}
+function jumpNextPending() {
+  const idx = Math.max(0, policies.findIndex(p => p.file_id === activeFileId));
+  for (let i = 1; i <= policies.length; i++) {
+    const c = policies[(idx + i) % policies.length];
+    if (!c.unique_id) return selectPolicy(c.file_id);
+  }
+  toast("✅ All policies completed!");
+}
+
+async function saveField(fileId, key, val) {
+  const p = policies.find(x => x.file_id === fileId);
+  if (!p) return;
+  p.fields[key] = val;
+  p.edited_fields = p.edited_fields || {};
+  p.edited_fields[key] = true;
+  const r = await fetch("/api/field-update", { method: "POST", headers: {"Content-Type":"application/json"}, body: JSON.stringify({ session_id: sessionId, file_id: fileId, field: key, value: val }) });
+  if (r.ok) {
+    const d = await r.json();
+    p.mis_row = d.mis_row; p.validation = d.validation;
+    if (d.fields) { p.fields.comm_pre = d.fields.comm_pre; p.fields.portal_make = d.fields.portal_make; p.fields.portal_model = d.fields.portal_model; }
+    if (d.portal_mapping) p.portal_mapping = d.portal_mapping;
+  }
+  renderQueue();
+  renderEditor();
+}
+
+async function savePortalMap(fileId, which) {
+  const p = policies.find(x => x.file_id === fileId);
+  if (!p) return;
+  const f = p.fields || {};
+  const insurance_type = document.getElementById("st-pm-type")?.value || "";
+  const product_name = which === "type" ? "" : (document.getElementById("st-pm-prod")?.value || "");
+  const portal_make = document.getElementById("st-pm-make")?.value || "";
+  const portal_model = which === "make" ? "" : (document.getElementById("st-pm-model")?.value || "");
+  p.portal_mapping = { ...(p.portal_mapping||{}), insurance_type, product_name, portal_make, portal_model };
+  if (portal_make) f.portal_make = portal_make;
+  if (which === "make") f.portal_model = ""; else if (portal_model) f.portal_model = portal_model;
+  await fetch("/api/portal-mapping", {
+    method: "POST", headers: {"Content-Type":"application/json"},
+    body: JSON.stringify({ session_id: sessionId, file_id: fileId, ins_com: f.ins_com||"", prod: f.prod||"", sub_product: f.sub_product||"", insurance_type, product_name, portal_make, portal_model })
+  }).catch(()=>{});
+  renderQueue(); renderEditor();
+}
+
+async function setTpa(fileId, code) {
+  await fetch("/api/set-tpa", { method: "POST", headers: {"Content-Type":"application/json"}, body: JSON.stringify({ session_id: sessionId, file_id: fileId, tpa_code: code }) });
+  await loadSession();
+}
+let _noteT = {};
+function autoSaveNote(fileId, note) {
+  clearTimeout(_noteT[fileId]);
+  _noteT[fileId] = setTimeout(() => {
+    fetch(`/api/case/${encodeURIComponent(fileId)}/note`, { method: "POST", headers: {"Content-Type":"application/json"}, body: JSON.stringify({ session_id: sessionId, note }) });
+  }, 500);
+}
+async function writeAutoExcel(fileId) {
+  const r = await fetch("/api/excel/write-row", { method: "POST", headers: {"Content-Type":"application/json"}, body: JSON.stringify({ session_id: sessionId, file_id: fileId }) });
+  const d = await r.json();
+  if (d.ok) { toast(`📊 Saved Excel row #${d.row_num}`); await loadSession(); }
+}
+async function syncExcel() {
+  const r = await fetch("/api/excel/sync-session", { method: "POST", headers: {"Content-Type":"application/json"}, body: JSON.stringify({ session_id: sessionId }) });
+  const d = await r.json();
+  if (d.ok) toast(`📊 Synced ${d.updated_count || 0} rows to Master Excel`);
+}
+function copyAllRows() {
+  const tsv = policies.map(p => (p.mis_row || []).slice(1).join("\t")).join("\n");
+  if (!tsv) return;
+  navigator.clipboard.writeText(tsv).then(() => toast(`📋 Copied all ${policies.length} Excel rows!`));
+}
+async function removePolicy(fileId) {
+  if (!confirm("Remove this policy from session?")) return;
+  await fetch("/api/remove-file", { method: "POST", headers: {"Content-Type":"application/json"}, body: JSON.stringify({ session_id: sessionId, file_id: fileId }) });
+  await loadSession();
+}
+async function endSession() {
+  if (!confirm("End current session and clean temp files?")) return;
+  await fetch("/api/purge-temp", { method: "POST", headers: {"Content-Type":"application/json"}, body: JSON.stringify({ session_id: sessionId }) });
+  policies = []; activeFileId = ""; renderQueue(); location.reload();
+}
+
+// ── PDF HAND-PAN + ZOOM ENGINE ─────────────────────────────────
+function _applyPdfTransform() {
+  const st = document.getElementById("pdf-stage");
+  if (st) st.style.transform = `translate(${pdfPanX}px, ${pdfPanY}px) scale(${pdfScale})`;
+  const lbl = document.getElementById("pdf-zoom-lbl");
+  if (lbl) lbl.textContent = `${Math.round(pdfScale * 100)}%`;
+}
+function pdfZoom(delta) {
+  pdfScale = Math.min(3.5, Math.max(0.5, +(pdfScale + delta).toFixed(2)));
+  _applyPdfTransform();
+}
+function pdfResetZoom() { pdfScale = 1; pdfPanX = 0; pdfPanY = 0; _applyPdfTransform(); }
+function _showPdfPage() {
+  const img = document.getElementById("pdf-page-img");
+  if (img && sessionId && activeFileId) {
+    img.src = `/api/pdf-page-img/${encodeURIComponent(sessionId)}/${encodeURIComponent(activeFileId)}/${pdfCurPage}`;
+  }
+  document.getElementById("pdf-page-lbl").textContent = `${pdfCurPage} / ${pdfTotalPages}`;
+}
+function stepPdfPage(d) {
+  if (pdfTotalPages < 1) return;
+  pdfCurPage = Math.min(pdfTotalPages, Math.max(1, pdfCurPage + d));
+  _showPdfPage();
+}
+function openPdfFullTab() {
+  if (sessionId && activeFileId) window.open(`/pdf/${encodeURIComponent(sessionId)}/${encodeURIComponent(activeFileId)}`, "_blank");
+}
+async function loadPdfPreview(fileId) {
+  if (!fileId || !sessionId || pdfLoadedFile === fileId) return;
+  pdfLoadedFile = fileId;
+  pdfCurPage = 1; pdfTotalPages = 1; pdfResetZoom();
+  try {
+    const r = await fetch(`/api/pdf-pages/${encodeURIComponent(sessionId)}/${encodeURIComponent(fileId)}`);
+    const d = await r.json();
+    if (d.ok && d.count > 0) { pdfTotalPages = d.count; _showPdfPage(); }
+  } catch {}
+}
+
+(function wireHandPan() {
+  const vp = document.getElementById("pdf-viewport");
+  if (!vp) return;
+  vp.addEventListener("mousedown", (e) => {
+    isPanning = true;
+    panStartX = e.clientX - pdfPanX;
+    panStartY = e.clientY - pdfPanY;
+    vp.classList.add("pan-dragging");
+  });
+  window.addEventListener("mousemove", (e) => {
+    if (!isPanning) return;
+    pdfPanX = e.clientX - panStartX;
+    pdfPanY = e.clientY - panStartY;
+    _applyPdfTransform();
+  });
+  window.addEventListener("mouseup", () => {
+    isPanning = false;
+    vp.classList.remove("pan-dragging");
+  });
+  vp.addEventListener("wheel", (e) => {
+    e.preventDefault();
+    pdfZoom(e.deltaY < 0 ? 0.15 : -0.15);
+  }, { passive: false });
+})();
+
+// ── SETTINGS MODAL ─────────────────────────────────────────────
+function openSettings() {
+  document.getElementById("ui-theme").value = uiPrefs.theme;
+  document.getElementById("ui-density").value = uiPrefs.density;
+  document.getElementById("ui-font").value = uiPrefs.font;
+  document.getElementById("ui-show-queue").checked = uiPrefs.showQueue;
+  document.getElementById("ui-show-pdf").checked = uiPrefs.showPdf;
+  document.getElementById("ui-hide-portal-100").checked = uiPrefs.hidePortal100;
+  document.getElementById("ui-show-tsv").checked = uiPrefs.showTsv;
+  document.getElementById("settings-modal").classList.add("open");
+}
+function closeSettings() { document.getElementById("settings-modal").classList.remove("open"); }
+async function saveBackendSettings() {
+  await fetch("/api/settings", {
+    method: "POST", headers: {"Content-Type":"application/json"},
+    body: JSON.stringify({
+      session_id: sessionId,
+      excel_mode: document.getElementById("ws-excel-mode").value,
+      excel_filename: document.getElementById("ws-excel-file").value,
+      auto_detect_cheque_ocr: document.getElementById("ws-cheque-ocr").checked,
+      amount_tolerance_rs: Math.max(0, Math.min(50, Number(document.getElementById("ws-amount-tol")?.value ?? 2)))
+    })
+  });
+  toast("✅ Workflow settings saved!"); closeSettings();
+}
+
+// ── SESSION & UPLOAD ───────────────────────────────────────────
+document.getElementById("studio-file-input").addEventListener("change", async (e) => {
+  const files = Array.from(e.target.files || []);
+  if (!files.length) return;
+  const fd = new FormData();
+  files.forEach(f => fd.append("files", f));
+  if (sessionId) fd.append("session_id", sessionId);
+  toast(`⏳ Extracting ${files.length} PDF(s)...`);
+  const r = await fetch("/extract-batch", { method: "POST", body: fd });
+  const d = await r.json();
+  if (d.session_id) sessionId = d.session_id;
+  await loadSession();
+  e.target.value = "";
+});
+
+async function loadSession() {
+  try {
+    const r = await fetch(`/api/session/latest${sessionId ? '?session_id='+encodeURIComponent(sessionId) : ''}`);
+    const d = await r.json();
+    if (d && d.session_id) {
+      sessionId = d.session_id;
+      policies = d.files || [];
+      if (!activeFileId || !policies.some(x => x.file_id === activeFileId)) {
+        activeFileId = (policies.find(x => !x.unique_id) || policies[0] || {}).file_id || "";
+      }
+      if (d.workbook) document.getElementById("kpi-excel").innerHTML = `Excel: <b>${d.workbook.row_count || 0}</b> rows`;
+      renderQueue();
+      if (policies.length) renderEditor();
+    }
+  } catch {}
+}
+
+(async function init() {
+  applyUiPrefs(false);
+  try {
+    const r = await fetch("/api/portal-masters");
+    const d = await r.json();
+    if (d && d.ok) PORTAL_MASTERS = d;
+  } catch {}
+  try {
+    const sr = await fetch("/api/settings");
+    const sd = await sr.json();
+    if (sd && sd.settings) {
+      document.getElementById("ws-excel-mode").value = sd.settings.excel_mode || "single_master";
+      document.getElementById("ws-excel-file").value = sd.settings.excel_filename || "AUTO_INWARD_SHEET.xlsx";
+      document.getElementById("ws-cheque-ocr").checked = Boolean(sd.settings.auto_detect_cheque_ocr);
+      const stTol = document.getElementById("ws-amount-tol");
+      if (stTol) stTol.value = sd.settings.amount_tolerance_rs ?? 2;
+    }
+  } catch {}
+  await loadSession();
+  setInterval(loadSession, 4000);
+})();
+</script>
+</body>
+</html>

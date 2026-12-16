@@ -1,0 +1,354 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8" />
+  <style>
+    :root {
+      --bg: #070b14;
+      --card: #0f172a;
+      --card-2: #162033;
+      --border: rgba(148, 163, 184, 0.16);
+      --border-hi: rgba(56, 189, 248, 0.45);
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --accent: #3b82f6;
+      --green: #10b981;
+      --amber: #f59e0b;
+      --red: #ef4444;
+    }
+    * { box-sizing: border-box; }
+    body {
+      width: 410px;
+      margin: 0;
+      padding: 12px;
+      background: radial-gradient(circle at top right, rgba(59,130,246,0.12), transparent 55%), var(--bg);
+      color: var(--text);
+      font-family: Inter, system-ui, -apple-system, Segoe UI, sans-serif;
+      font-size: 12px;
+    }
+    .header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 10px;
+      padding-bottom: 9px;
+      border-bottom: 1px solid var(--border);
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .brand-icon {
+      width: 28px;
+      height: 28px;
+      border-radius: 8px;
+      background: linear-gradient(135deg, #2563eb, #0ea5e9);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 14px;
+      box-shadow: 0 4px 12px rgba(37, 99, 235, 0.35);
+    }
+    .brand h3 {
+      margin: 0;
+      font-size: 13.5px;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+    }
+    .brand-sub {
+      font-size: 10px;
+      color: var(--muted);
+    }
+    .pill {
+      font-size: 10.5px;
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-weight: 700;
+      background: var(--card-2);
+      border: 1px solid var(--border);
+      color: var(--muted);
+    }
+    .pill.ok { color: #34d399; border-color: rgba(16,185,129,0.45); background: rgba(16,185,129,0.12); }
+    .pill.err { color: #f87171; border-color: rgba(239,68,68,0.45); background: rgba(239,68,68,0.12); }
+
+    .excel-strip {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      background: linear-gradient(135deg, rgba(16,185,129,0.10), rgba(15,23,42,0.9));
+      border: 1px solid rgba(16,185,129,0.28);
+      border-radius: 9px;
+      padding: 7px 10px;
+      margin-bottom: 10px;
+    }
+    .excel-info {
+      display: flex;
+      flex-direction: column;
+      gap: 1px;
+      min-width: 0;
+    }
+    .excel-name {
+      font-size: 11px;
+      font-weight: 700;
+      color: #6ee7b7;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .excel-meta {
+      font-size: 10px;
+      color: var(--muted);
+    }
+    .sync-btn {
+      background: rgba(16,185,129,0.18);
+      color: #6ee7b7;
+      border: 1px solid rgba(16,185,129,0.45);
+      border-radius: 7px;
+      padding: 5px 9px;
+      font-size: 10.5px;
+      font-weight: 700;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .sync-btn:hover { background: rgba(16,185,129,0.3); color: white; }
+
+    .section-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 10.5px;
+      font-weight: 700;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      margin: 0 0 6px;
+    }
+
+    .case-list {
+      max-height: 235px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      margin-bottom: 10px;
+      padding-right: 2px;
+    }
+    .case-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 9px 10px;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .case-card:hover {
+      border-color: var(--border-hi);
+      background: var(--card-2);
+      transform: translateY(-1px);
+    }
+    .case-card.active {
+      border-color: #10b981;
+      background: linear-gradient(135deg, rgba(16,185,129,0.14), rgba(15,23,42,0.95));
+      box-shadow: 0 4px 14px rgba(16,185,129,0.12);
+    }
+    .case-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 6px;
+      font-weight: 700;
+      margin-bottom: 4px;
+    }
+    .seq-badge {
+      background: linear-gradient(135deg, #2563eb, #0ea5e9);
+      color: white;
+      font-size: 10px;
+      padding: 1.5px 6px;
+      border-radius: 5px;
+      margin-right: 4px;
+    }
+    .status-chip {
+      font-size: 10px;
+      padding: 2px 7px;
+      border-radius: 999px;
+      font-weight: 700;
+      background: var(--card-2);
+      border: 1px solid var(--border);
+    }
+    .status-chip.active { color: #6ee7b7; border-color: rgba(16,185,129,0.45); background: rgba(16,185,129,0.14); }
+    .status-chip.done { color: #7dd3fc; border-color: rgba(56,189,248,0.45); background: rgba(56,189,248,0.14); }
+
+    .case-sub {
+      color: #cbd5e1;
+      font-size: 11px;
+      line-height: 1.45;
+    }
+    .folder-line {
+      margin-top: 4px;
+      font-size: 10px;
+      color: #93c5fd;
+      background: rgba(59,130,246,0.08);
+      border-radius: 5px;
+      padding: 2px 6px;
+      word-break: break-all;
+    }
+    .copy-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 5px;
+      margin-bottom: 9px;
+    }
+    .mini-btn {
+      background: var(--card-2);
+      color: #e2e8f0;
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      padding: 6px 6px;
+      font-size: 10.5px;
+      font-weight: 600;
+      cursor: pointer;
+      text-align: center;
+      transition: all 0.12s;
+    }
+    .mini-btn:hover:not(:disabled) { background: #1e293b; border-color: var(--border-hi); }
+
+    .settings-row {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 8px 10px;
+      margin-bottom: 9px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .toggle-label {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      cursor: pointer;
+      color: #e2e8f0;
+      font-size: 11px;
+      font-weight: 600;
+      user-select: none;
+    }
+    .toggle-label input {
+      accent-color: #10b981;
+      cursor: pointer;
+      margin: 0;
+    }
+    .btn-primary {
+      width: 100%;
+      padding: 9px 12px;
+      border: none;
+      border-radius: 8px;
+      background: linear-gradient(135deg, #2563eb, #1d4ed8);
+      color: white;
+      font-weight: 700;
+      font-size: 12px;
+      cursor: pointer;
+      box-shadow: 0 4px 12px rgba(37,99,235,0.3);
+    }
+    .btn-primary:hover { opacity: 0.94; }
+    .hint {
+      margin-top: 7px;
+      color: var(--muted);
+      font-size: 10px;
+      text-align: center;
+    }
+    #toast {
+      text-align: center;
+      color: #34d399;
+      font-size: 11px;
+      min-height: 15px;
+      margin-bottom: 6px;
+      font-weight: 600;
+    }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <div class="brand">
+      <div class="brand-icon">🛡️</div>
+      <div>
+        <h3>Extractor Beta v4 Pro</h3>
+        <div class="brand-sub" id="progress-sub">Workstation :5052 Sync</div>
+      </div>
+    </div>
+    <span class="pill" id="conn-pill">Checking...</span>
+  </div>
+
+  <div class="excel-strip" id="excel-strip" style="display:none;">
+    <div class="excel-info">
+      <div class="excel-name" id="excel-name">📊 AUTO_INWARD_SHEET.xlsx</div>
+      <div class="excel-meta" id="excel-meta">Single Master File • 0 rows</div>
+    </div>
+    <button class="sync-btn" id="sync-excel-btn" title="Save/update all loaded cases into the Master Excel">📊 Sync All</button>
+  </div>
+
+  <div id="status-box"></div>
+  <div class="section-head" id="cases-head" style="display:none;">
+    <span>Active Session Policies</span>
+    <span id="done-count-pill">0 / 0 Done</span>
+  </div>
+  <div class="case-list" id="case-list"></div>
+  <div class="copy-grid" id="copy-grid" style="display:none;"></div>
+  <div id="toast"></div>
+
+  <div class="settings-row">
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:2px;">
+      <span style="font-size:10.5px; font-weight:700; color:#94a3b8; text-transform:uppercase; letter-spacing:0.04em;">⚙️ Auto-Click vs Hold Controls</span>
+      <span style="font-size:9.5px; color:#64748b;">ON = Auto Click • OFF = Hold</span>
+    </div>
+    <div style="font-size:10px; font-weight:700; color:#60a5fa; margin-top:2px;">mineinsu.com Portal</div>
+    <label class="toggle-label" title="ON: click Save automatically after filling Client 3 fields | OFF: hold for you to click Save">
+      <input type="checkbox" id="opt-autoSaveClient" />
+      <span>👤 Client Save &amp; Fetch Group Code</span>
+    </label>
+    <label class="toggle-label" title="ON: on Client Master, automatically loop through ALL pending policies (1..N) &amp; save their Group Codes">
+      <input type="checkbox" id="opt-autoBatchAllClients" />
+      <span>👥 Batch Auto-Clients (All Pending 1..N)</span>
+    </label>
+    <label class="toggle-label" title="ON: click Next after filling Page 1 (if Final Premium matches PDF) | OFF: hold on Page 1">
+      <input type="checkbox" id="opt-autoNextPage1" />
+      <span>📝 Page 1 Auto-Click Next</span>
+    </label>
+    <label class="toggle-label" title="ON: click Next after filling Page 2 to open Page 3 Document Upload | OFF: hold on Page 2">
+      <input type="checkbox" id="opt-autoNextPage2" />
+      <span>🚗 Page 2 Auto-Click Next</span>
+    </label>
+    <label class="toggle-label" title="ON: automatically attach Policy PDF + Other Docs & click Upload on Page 3 | OFF: wait for click">
+      <input type="checkbox" id="opt-autoUploadPage3" />
+      <span>📎 Page 3 Auto-Upload Docs (Option A)</span>
+    </label>
+    <label class="toggle-label" title="ON: click SAVE automatically after Page 3 uploads turn green | OFF: hold right before SAVE">
+      <input type="checkbox" id="opt-autoSavePolicy" />
+      <span>💾 Page 3 Auto-Click Policy SAVE</span>
+    </label>
+    <label class="toggle-label" title="ON: auto-capture Unique ID on Top 50 Records automatically after Policy SAVE | OFF: open Top 50 &amp; hold for Capture click">
+      <input type="checkbox" id="opt-autoCaptureUidAfterSave" />
+      <span>🏆 Auto-Capture ID on Top 50 after Save</span>
+    </label>
+    <div style="font-size:10px; font-weight:700; color:#34d399; margin-top:4px; border-top:1px solid rgba(148,163,184,0.14); padding-top:5px;">Gmail Reply Controls</div>
+    <label class="toggle-label" title="ON: click Send immediately after pasting pure Unique ID (13001) | OFF: paste & hold in Reply All box">
+      <input type="checkbox" id="opt-autoSendUidReply" />
+      <span>↩️ Auto-Send Unique ID Reply</span>
+    </label>
+    <label class="toggle-label" title="ON: click Send immediately after pasting Ask Missing Discount/Add-on query | OFF: paste & hold in Reply All box">
+      <input type="checkbox" id="opt-autoSendMissingReply" />
+      <span>❓ Auto-Send Ask Missing Query</span>
+    </label>
+  </div>
+
+  <div style="display:flex; gap:6px; margin-top:8px;">
+    <button class="btn-primary" id="open-btn" style="margin-top:0; flex:1;">🛡️ Open Extractor (:5052)</button>
+    <button class="btn-primary" id="batch-gmail-btn" style="margin-top:0; flex:1; background:linear-gradient(135deg,#059669,#10b981); display:none;">📤 Batch Send IDs</button>
+  </div>
+  <div class="hint">
+    Click any policy card above to switch Active policy for <code>mineinsu.com</code>.
+  </div>
+  <script src="popup.js"></script>
+</body>
+</html>
