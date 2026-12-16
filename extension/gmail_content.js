@@ -714,7 +714,7 @@
       const timer = setTimeout(() => {
         if (pendingIngestResolver) {
           pendingIngestResolver = null;
-          resolve({ ok: false, error: "Download/Extract timeout (24s)" });
+          resolve({ ok: false, error: `Download/Extract timeout (${Math.round(timeoutMs / 1000)}s)` });
         }
       }, timeoutMs);
       pendingIngestResolver = (res) => {
@@ -1070,7 +1070,7 @@
 
         inboxIngestBatchNote = `⏳ Waiting for attachment scan/download button #${i + 1}/${snapshots.length}...`;
         renderInboxBatchBar();
-        const ingestPromise = waitForNextIngest(28000);
+        const ingestPromise = waitForNextIngest(65000);
         const dlTriggered = await waitForAndTriggerGmailDownloads(openInfo, 12000);
         if (dlTriggered > 0) {
           inboxIngestBatchNote = `⏳ Downloading & extracting #${i + 1}/${snapshots.length}...`;

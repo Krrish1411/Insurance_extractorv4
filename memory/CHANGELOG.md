@@ -2,6 +2,9 @@
 
 *(Keep only the latest 10 entries; newest at top.)*
 
+## 2026-12-16 (7) — Batch Gmail Ingest Timeout Increase for Scanned PDFs
+- **Gmail Batch Ingest (`extension/gmail_content.js`):** Increased `waitForNextIngest` timeout from `28s` to `65s` so scanned PDFs undergoing Tesseract OCR (`~16s+` per PDF) don't falsely time out and skip during batch download.
+
 ## 2026-12-16 (6) — Live CO Badge Sync, SA TP Rules & Classic/Pro Layout Split
 - **Validation (`core/validator.py`):** Allowed `IDV = ""` or `0` on `SA TP` / `Liability` / `TP Only` policies without false warning (warns only if `IDV > 0`); added strict `TP == Net` (and `SA OD` `OD == Net`) error checks so `Net == CO` without `TP == Net` triggers a red error.
 - **Classic vs Pro Layout (`static/js/card_renderer.js`, `static/css/workstation.css`):** Restored the compact flat `.card-fields-grid` in **Classic** mode and moved the 4-section grouped workspace (`ws-sections`) into **Pro** mode.
