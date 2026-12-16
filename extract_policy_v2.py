@@ -3379,11 +3379,15 @@ def _ocr_scanned_pdf(pdf_path, max_pages=3):
 
 
 def extract_all(pdf_path):
-    raw_text = extract_text(pdf_path).replace('\xad', '-')
     pages = extract_bbox_pages(pdf_path)
-    clean_text = (clean_horizontal_text(pages) if pages else raw_text).replace('\xad', '-')
-    col_text = (split_columns_text(pages) if pages else raw_text).replace('\xad', '-')
-    text = clean_text or raw_text
+    clean_text = (clean_horizontal_text(pages) if pages else "").replace('\xad', '-')
+    if clean_text:
+        col_text = (split_columns_text(pages) if pages else clean_text).replace('\xad', '-')
+        text = clean_text
+    else:
+        raw_text = extract_text(pdf_path).replace('\xad', '-')
+        col_text = (split_columns_text(pages) if pages else raw_text).replace('\xad', '-')
+        text = raw_text
 
     # Scanned PDF detection: hardly any text on any page -> run OCR fallback ONLY here
     scanned_ocr_used = False

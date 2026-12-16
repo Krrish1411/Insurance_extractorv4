@@ -92,6 +92,7 @@ class AutomatedExcelWriter:
         self.settings_path = os.path.join(self.data_dir, "app_settings.json")
         self.template_path = template_path or resolve_default_excel_path()
         self._fixed_target_path = target_path
+        self._info_cache = {}
         self.settings = self._load_settings()
         self.target_path = target_path or self.resolve_target_path()
 
@@ -403,14 +404,22 @@ class AutomatedExcelWriter:
         updated_at = ""
         if exists:
             try:
-                updated_at = datetime.fromtimestamp(os.path.getmtime(target_path)).strftime("%d/%m/%Y %H:%M")
-                wb = openpyxl.load_workbook(target_path, read_only=True, data_only=True)
-                ws = wb["MIS"]
-                for r in ws.iter_rows(min_row=2, min_col=2, max_col=37, values_only=True):
-                    # Col B (idx 0), Col H (idx 6), Col AK (idx 35)
-                    if r and (r[0] not in (None, "") or r[6] not in (None, "") or r[35] not in (None, "")):
-                        row_count += 1
-                wb.close()
+                st = os.stat(target_path)
+                mtime = st.st_mtime
+                size = st.st_size
+                updated_at = datetime.fromtimestamp(mtime).strftime("%d/%m/%Y %H:%M")
+                cached = self._info_cache.get(target_path)
+                if cached and cached[0] == mtime and cached[1] == size:
+                    row_count = cached[2]
+                else:
+                    wb = openpyxl.load_workbook(target_path, read_only=True, data_only=True)
+                    ws = wb["MIS"]
+                    for r in ws.iter_rows(min_row=2, min_col=2, max_col=37, values_only=True):
+                        # Col B (idx 0), Col H (idx 6), Col AK (idx 35)
+                        if r and (r[0] not in (None, "") or r[6] not in (None, "") or r[35] not in (None, "")):
+                            row_count += 1
+                    wb.close()
+                    self._info_cache[target_path] = (mtime, size, row_count)
             except Exception:
                 pass
         return {

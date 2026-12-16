@@ -1,14 +1,35 @@
 """Shared runtime helpers, paths, and cleanup utilities."""
 
 import os
+import re
 import json
 import shutil
 import subprocess
+import tempfile
 import traceback
 import zipfile
 from extract_policy_v2 import extract_all, build_mis_row
 from core.session_manager import session_manager, SESSIONS_DIR
 from core.excel_writer import excel_writer as _default_excel_writer
+
+
+def is_safe_ingest_path(file_path, allowed_roots=None):
+    """Return True only if resolved real path stays strictly inside an allowed Downloads/temp root."""
+    if not file_path:
+        return False
+    real_target = os.path.realpath(os.path.expanduser(str(file_path)))
+    roots = allowed_roots or [
+        os.path.expanduser("~/Downloads/insurance_cases_v4"),
+        os.path.expanduser("~/Downloads/Entry/insurance_cases_v4"),
+        os.path.expanduser("~/Downloads/insurance_cases"),
+        os.path.expanduser("~/Downloads"),
+        tempfile.gettempdir(),
+    ]
+    for root in roots:
+        real_root = os.path.realpath(os.path.expanduser(str(root)))
+        if real_target == real_root or real_target.startswith(real_root + os.sep):
+            return True
+    return False
 
 
 def get_excel_writer():

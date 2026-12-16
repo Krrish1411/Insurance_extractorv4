@@ -35,7 +35,8 @@ insurance_extractor_v4_beta/
 │   ├── pdf_geometry.py         # Table/column spatial reader (prevents multi-column text mixing)
 │   ├── policy_selector.py      # Picks New Policy PDF inside ZIPs (skips KYC/PAN/Quotes/Old policies)
 │   ├── portal_vehicle_map.py   # Maps PDF vehicle make/model/product to mineinsu.com options
-│   ├── runtime.py              # Shared paths, safe ZIP unpack, temp cleanup, Excel writer accessor
+│   ├── runtime.py              # Shared paths, path-jail guard, safe ZIP unpack, temp cleanup
+│   ├── session_db.py           # Built-in SQLite WAL store for crash-proof session & duplicate lookup
 │   ├── session_manager.py      # Manages #1/#2 cases, edit diffs, ZIP export & session logs
 │   ├── validator.py            # Accuracy checks (OD+TP=Net, CO==COMM PRE, dates, 4W missing mail query)
 │   └── insurers/               # Dedicated company modules (bajaj, godigit, tata_aig, hdfc_icici, others)

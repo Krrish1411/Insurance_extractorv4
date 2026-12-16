@@ -13,6 +13,7 @@ from core.runtime import (
     _load_portal_map, _save_portal_map, purge_temp_dir,
     _extract_or_fallback, _unpack_zip_safe, _register_extracted_pdf,
     _resolve_pdf_path, _ensure_pdf_preview_pages, cleanup_runtime_cases,
+    is_safe_ingest_path,
 )
 
 case_bp = Blueprint("cases", __name__)
@@ -884,6 +885,8 @@ def ingest_downloaded_attachment():
         return jsonify({"ok": False, "error": "Missing file_path"}), 400
 
     file_path = os.path.abspath(os.path.expanduser(raw_path))
+    if not is_safe_ingest_path(file_path):
+        return jsonify({"ok": False, "error": "Access denied: path outside allowed Downloads folder"}), 403
     if not os.path.isfile(file_path):
         return jsonify({"ok": False, "error": f"Downloaded file not found: {file_path}"}), 404
 
@@ -1194,8 +1197,9 @@ def preview_case_attachment(file_id, filename):
         abort(404)
     case_dir = rec.get("case_dir", "")
     safe_fn = os.path.basename(filename)
-    fpath = os.path.join(case_dir, safe_fn) if case_dir else ""
-    if not fpath or not os.path.isfile(fpath):
+    case_real = os.path.realpath(case_dir) if case_dir else ""
+    fpath = os.path.realpath(os.path.join(case_real, safe_fn)) if case_real else ""
+    if not fpath or not (fpath == case_real or fpath.startswith(case_real + os.sep)) or not os.path.isfile(fpath):
         abort(404)
     return send_file(fpath)
 

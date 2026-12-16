@@ -2,6 +2,12 @@
 
 *(Keep only the latest 10 entries; newest at top.)*
 
+## 2026-12-16 (3) — Security Locks, MV3 Fixes & Lightweight Speed Pass (0-Diff Verified)
+- **Privacy & Security (`app.py`, `core/runtime.py`, `routes/case_routes.py`, `routes/benchmark_routes.py`, `templates/`):** Bound Flask strictly to `127.0.0.1`, added strict CORS allowlist + cross-site `403` guard, added `is_safe_ingest_path()` Downloads jail + `realpath` check on attachment preview, and removed external Google Fonts links.
+- **Extension Reliability (`extension/background.js`, `extension/mineinsu_content.js`):** Backed MV3 routing state with `chrome.storage.session`, bounded `processedDownloadIds` to 200, fixed live `onChanged` numeric bug for `amountGuardMaxDiff`, and freed `meta.bytes` after Page 3 `File` creation.
+- **Lightweight Speed (`extract_policy_v2.py`, `core/excel_writer.py`, `core/session_db.py`, `static/js/api.js`):** Switched to 1-pass `pdftotext -bbox-layout` (180 PDFs: `24.14s → 21.19s`, **0 diffs**), added `(mtime, size)` cache for `get_workbook_info()`, added built-in SQLite WAL store (`core/session_db.py`), and revoked blob URLs on session close.
+- **Verification:** `SECURITY_GUARDS_ALL_PASS`, `SQLITE_STORE_PASS`, `180/180` cached PDFs **0 diffs**, `test_system.py` (11/11 PASS), `test_accuracy.py` (12/12 PASS).
+
 ## 2026-12-16 (2) — Added Operator Daily Workflow Memory
 - **New Memory Doc ([memory/WORKFLOW.md](file:///mnt/data1/Coding/insurance_extractor_v4_beta/memory/WORKFLOW.md)):** Documented operator role, input formats, and the full 5-part end-to-end daily workflow (Gmail → Workstation `:5052` → `mineinsu.com` → Master Excel → Gmail Reply/Audit).
 - **Updated [memory/PROJECT_MAP.md](file:///mnt/data1/Coding/insurance_extractor_v4_beta/memory/PROJECT_MAP.md):** Listed all `memory/` docs explicitly in the project tree.

@@ -2375,6 +2375,7 @@
         const fileObj = new File([new Uint8Array(meta.bytes)], meta.filename, {
           type: meta.mime || "application/pdf"
         });
+        meta.bytes = null;
         dt.items.add(fileObj);
       }
       fileInput.files = dt.files;
@@ -3379,8 +3380,16 @@
           let changed = false;
           Object.keys(extSettings).forEach((k) => {
             if (changes[k]) {
-              extSettings[k] = Boolean(changes[k].newValue);
-              changed = true;
+              if (typeof extSettings[k] === "number") {
+                const n = Number(changes[k].newValue);
+                if (!Number.isNaN(n)) {
+                  extSettings[k] = Math.max(0, n);
+                  changed = true;
+                }
+              } else {
+                extSettings[k] = Boolean(changes[k].newValue);
+                changed = true;
+              }
             }
           });
           if (changed) {

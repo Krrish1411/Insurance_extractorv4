@@ -10,3 +10,4 @@
 - **Single Master Excel (`data/AUTO_INWARD_SHEET.xlsx`):** Updates rows in-place by Policy No/Unique ID while keeping `B → AL` manual copy and `Col F` VLOOKUP intact.
 - **Agency Combined OD/TP Rule (`OD + TP == Net`):** Maps `Section 1-3 → TP` and `Section 4 + Add-On + Inspection → OD` to match the agency's official `mineinsu.com` + Excel accounting.
 - **Private GitHub Repo Excluding Data (`.gitignore`):** Backs up only clean code + extension (~300 KB) while keeping client PDFs, Excel sheets, `sessions/`, `backups/`, and `data/` strictly local.
+- **Auto-Commit & Push Rule (`AGENTS.md`):** Every verified code or memory update is committed with a descriptive message and pushed to `origin main` automatically.

@@ -6,6 +6,7 @@ import shutil
 import traceback
 from flask import Blueprint, jsonify, request
 import benchmark_engine as bench_eng
+from core.runtime import is_safe_ingest_path
 
 benchmark_bp = Blueprint("benchmark", __name__)
 
@@ -50,6 +51,8 @@ def api_benchmark_ingest():
         file_path = os.path.abspath(os.path.expanduser(str(data.get("file_path") or "").strip()))
         if not uid:
             return jsonify({"ok": False, "error": "unique_id is required"}), 400
+        if not is_safe_ingest_path(file_path, [bench_eng.DEFAULT_BENCHMARK_DIR, os.path.expanduser("~/Downloads"), os.path.realpath("/tmp")]):
+            return jsonify({"ok": False, "error": "Access denied: benchmark file outside allowed folder"}), 403
         if not file_path or not os.path.isfile(file_path):
             return jsonify({"ok": False, "error": f"Downloaded PDF not found: {file_path}"}), 404
 

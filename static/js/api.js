@@ -132,6 +132,9 @@ async function syncSessionExcel(closeSession = false) {
     if (res.workbook) workbookInfo = res.workbook;
 
     if (closeSession) {
+      Object.values(window.uploadedBlobUrls || {}).forEach(u => {
+        try { URL.revokeObjectURL(u); } catch {}
+      });
       policies = [];
       sessionId = "";
       portalActiveFileId = "";

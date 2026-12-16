@@ -58,3 +58,15 @@
    - Duplicate-reply guard prevents `Insert Unique ID` / `Batch IDs` from double-sending on already replied threads.
    - Unique-ID Audit modal MUST stay **100% Read-Only** (`/?ui=2&view=pt&search=all&th=...`) — never opens or marks unread emails as read, checks only user-sent replies for UIDs, and safely ignores `INWARD SHEET` / `ALREADY DONE` / amount numbers.
 5. **Runtime Cleanup on Exit:** `app.py` (`SIGINT`/`SIGTERM`/`atexit`) cleans ephemeral runtime cases & `temp_uploads/` cleanly.
+6. **Localhost Privacy & Security Guards (`app.py`, `routes/`, `templates/`):**
+   - Flask binds strictly to `127.0.0.1:5052` (never `0.0.0.0`).
+   - CORS allows only `http://127.0.0.1:5052`, `http://localhost:5052`, and `chrome-extension://*`; untrusted cross-origin / `cross-site` requests return `403`.
+   - `/api/case/ingest-download` and `/api/benchmark/ingest` enforce `is_safe_ingest_path()` (`~/Downloads` / temp jail); `attachment-preview` enforces `os.path.realpath` inside `case_dir`.
+   - `templates/index.html` & `studio.html` load zero external Google Fonts / CDNs.
+7. **MV3 Service Worker & RAM Guards (`extension/background.js`, `mineinsu_content.js`, `static/js/api.js`):**
+   - Routing state persists via `chrome.storage.session` across service worker sleep; `processedDownloadIds` is bounded to 200 entries.
+   - `chrome.storage.onChanged` preserves numeric `amountGuardMaxDiff` (never coerces to `Boolean`).
+   - Page 3 clears `meta.bytes` after creating `File`, and `syncSessionExcel(true)` revokes `URL.createObjectURL` blobs.
+8. **1-Pass PDF & Cached Workbook Info:**
+   - `extract_all()` runs `pdftotext -bbox-layout` first and falls back to `-layout` only when empty (**0 diffs on 180 cached PDFs**).
+   - `excel_writer.get_workbook_info()` caches `(mtime, size) -> row_count` so polling never re-parses `.xlsx` unnecessarily.

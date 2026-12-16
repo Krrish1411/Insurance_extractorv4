@@ -24,6 +24,50 @@ const routedBenchmarkMeta = {};
 const processedDownloadIds = new Set();
 const recentFolderIngests = new Map();
 
+function markProcessedDownload(id) {
+  processedDownloadIds.add(id);
+  if (processedDownloadIds.size > 200) {
+    const first = processedDownloadIds.values().next().value;
+    processedDownloadIds.delete(first);
+  }
+}
+
+function persistWorkerState() {
+  try {
+    chrome.storage?.session?.set({
+      sw_downloadRouteState: downloadRouteState,
+      sw_benchmarkRouteState: benchmarkRouteState,
+      sw_routedDownloadMeta: routedDownloadMeta,
+      sw_routedBenchmarkMeta: routedBenchmarkMeta
+    }).catch(() => {});
+  } catch {}
+}
+
+async function restoreWorkerState() {
+  try {
+    const st = await chrome.storage?.session?.get([
+      "sw_downloadRouteState",
+      "sw_benchmarkRouteState",
+      "sw_routedDownloadMeta",
+      "sw_routedBenchmarkMeta"
+    ]);
+    if (!st) return;
+    if (st.sw_downloadRouteState && !downloadRouteState.folder) {
+      downloadRouteState = st.sw_downloadRouteState;
+    }
+    if (st.sw_benchmarkRouteState && !benchmarkRouteState.active) {
+      benchmarkRouteState = st.sw_benchmarkRouteState;
+    }
+    if (st.sw_routedDownloadMeta) {
+      Object.assign(routedDownloadMeta, st.sw_routedDownloadMeta);
+    }
+    if (st.sw_routedBenchmarkMeta) {
+      Object.assign(routedBenchmarkMeta, st.sw_routedBenchmarkMeta);
+    }
+  } catch {}
+}
+restoreWorkerState();
+
 function sanitizeFolderName(name) {
   return String(name || "case")
     .replace(/[<>:"/\\|?*\x00-\x1F]/g, "_")
@@ -54,6 +98,7 @@ chrome.downloads.onDeterminingFilename.addListener((item, suggest) => {
       tabId: benchmarkRouteState.tabId
     };
     benchmarkRouteState.active = false;
+    persistWorkerState();
     suggest({ filename: target, conflictAction: "overwrite" });
     return;
   }
@@ -76,6 +121,7 @@ chrome.downloads.onDeterminingFilename.addListener((item, suggest) => {
       tabId: downloadRouteState.tabId
     };
     chrome.storage.local.set({ lastRoutedMeta: routedDownloadMeta[item.id] }).catch(() => {});
+    persistWorkerState();
     suggest({ filename: target, conflictAction: "overwrite" });
     return;
   }
@@ -83,10 +129,11 @@ chrome.downloads.onDeterminingFilename.addListener((item, suggest) => {
 });
 
 // Once a download completes, route either to Benchmark ingest or Gmail case unzip/extraction
-chrome.downloads.onChanged.addListener((delta) => {
+chrome.downloads.onChanged.addListener(async (delta) => {
   if (!delta.state || delta.state.current !== "complete") return;
   if (processedDownloadIds.has(delta.id)) return;
-  processedDownloadIds.add(delta.id);
+  markProcessedDownload(delta.id);
+  await restoreWorkerState();
 
   chrome.downloads.search({ id: delta.id }, async (items) => {
     const item = items && items[0];
@@ -225,6 +272,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           folder: sanitizeFolderName(msg.folder),
           expiresAt: Date.now() + 90_000 // active for 90s while downloading attachments
         };
+        persistWorkerState();
         sendResponse({ ok: true, folder: downloadRouteState.folder });
         return;
       }
@@ -242,6 +290,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
             expiresAt: Date.now() + 90_000
           };
           await chrome.storage.local.set({ lastRoutedMeta: downloadRouteState });
+          persistWorkerState();
         }
         await chrome.storage.local.set({
           activeCaseId: data.case_id || "",

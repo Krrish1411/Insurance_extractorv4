@@ -10,7 +10,10 @@
 ## Active Roadmap
 
 ### Phase 1: Stability, Dec 2026 IRDAI Format Support & Daily Reliability (Current)
-- ✅ Modular architecture (`app.py` 53 lines, `routes/`, `core/`, `core/insurers/`, `static/js/`, `extension/gmail/audit.js`) — verified 0 diff across 180 cached PDFs (`backups/baseline_cached_extraction.json`).
+- ✅ Modular architecture (`app.py`, `routes/`, `core/`, `core/insurers/`, `static/js/`, `extension/gmail/audit.js`) — verified **0 diff across 180 cached PDFs**.
+- ✅ Security & privacy locks (`127.0.0.1` bind, CORS allowlist + CSRF guard, Downloads path jail, offline fonts).
+- ✅ Extension fixes (`chrome.storage.session` sleep resilience, bounded download IDs, live numeric `amountGuardMaxDiff` fix, Page 3 byte cleanup).
+- ✅ Lightweight speed upgrades (1-pass `pdftotext -bbox-layout` cut 180-PDF run from `24.14s` → `21.19s` with **0 diffs**, `workbook_info` mtime cache, `core/session_db.py` SQLite WAL store, blob URL cleanup).
 - ✅ Finalized agency rule (`OD + TP == Net` restored: `Section 1-3 → TP`, `Section 4 + Add-On + Inspection → OD`).
 - ✅ Added Gmail single-attachment download fallback (`extension/gmail_content.js`).
 - ✅ Clean code + extension backed up to private GitHub repo.
