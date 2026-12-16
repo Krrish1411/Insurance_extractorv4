@@ -1,0 +1,25 @@
+# Changelog — Insurance Extractor Beta v4 Pro
+
+*(Keep only the latest 10 entries; newest at top.)*
+
+## 2026-12-16 — Agency OD/TP Rule, Gmail 1-Attachment Fix, GitHub Backup & Memory Setup
+- **Gmail Single-Attachment Download (`extension/gmail_content.js`):** Added hover + single download icon fallback when `"Download all"` button is not present.
+- **Agency Final IRDAI Premium Rule:** Confirmed with agency — `Section 1-3 → TP` and `Section 4 + Add-On + Inspection → OD`, keeping strict `OD + TP == Net` validation in `core/validator.py` (no separate `Other TP` split on `mineinsu.com`).
+- **Private GitHub Backup:** Added `.gitignore` excluding `sessions/`, `data/`, `backups/`, `venv`, `*.xlsx`, `*.pdf` and pushed clean code + extension to `https://github.com/Krrish1411/Insurance_extractor-.git` (`main`).
+- **AI Continuity Setup:** Performed full repo audit and created `AGENTS.md` + `memory/` (`PROJECT_MAP.md`, `DO_NOT_BREAK.md`, `STATE.md`, `DECISIONS.md`, `CHANGELOG.md`).
+- **Verification:** `test_system.py` (11/11 PASS) and `test_accuracy.py` (12/12 PASS).
+
+## 2026-12-14 — Cheque OCR Visibility, 1-Member Health Auto-Switch & Combobox UX
+- **Cheque OCR (`core/cheque_detector.py`, `static/js/api.js`):** Upgraded 4-rotation preprocessing + IFSC bank detection + pincode filtering and synced cheque mode visibly into live Workstation UI.
+- **Health & Travel Setup (`static/js/api.js`, `static/js/portal_setup.js`):** Fixed 1-member auto-switch to `Individual`/`Family Individual`, preserved existing dropdowns when toggling Floater↔Individual, filtered invalid `Floater` travel buckets, and upgraded `PORTAL SETUP` to modern dark searchable comboboxes.
+- **Client Master Save (`extension/mineinsu_content.js`):** Allowed `N/A` / `NOT APPLICABLE` / blank Mobile & Email without blocking save.
+
+## 2026-12-11 — Full Modular Refactor, Pro Settings Persistence & Workflow Polish
+- **Modular Structure:** Refactored monolithic `app.py` & frontend into `routes/`, `core/`, `core/insurers/`, `static/css/`, `static/js/`, `extension/shared/`, `extension/gmail/` — verified **0 differences across 180 cached PDFs** (`backups/v4_beta_2026-12-11.tar.gz`).
+- **Business & UI Fixes:** Restored TP `IDV = ""` in Excel (while `mineinsu.com` gets `0`), forced `Two Wheeler` product mapping for all 2W policies, set Package blank NCB to `"0"`, persisted 3-tab Settings across restarts, fixed global rupee tolerance in `mineinsu_content.js`, added `Open Mail` account index & blank separator rows between Excel sessions.
+
+## 2026-12-04 — Gmail Read-Only Unique-ID Audit & Audit Filters
+- **Unique-ID Audit (`extension/gmail/audit.js`):** Built fast read-only Gmail `view=pt` audit modal with local cache, custom date range, Inbox/All Mail scope, `INWARD SHEET` / `ALREADY DONE` skip logic, and sender identity filtering (ignores incoming mail numbers/CO amounts).
+
+## 2026-11-27 to 2026-12-03 — v3/v4 Pro Workstation & Extension Foundation
+- **End-to-End Pipeline:** Built Flask `:5052` Workstation, Chrome MV3 Extension (Gmail + `mineinsu.com`), `policy_selector.py`, `mail_parser.py`, `validator.py`, `excel_writer.py`, `learning_engine.py`, `benchmark_engine.py`, and regression test suites (`test_system.py`, `test_accuracy.py`).

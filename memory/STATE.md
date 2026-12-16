@@ -1,0 +1,35 @@
+# Project State & Roadmap — Insurance Extractor Beta v4 Pro
+
+> **Last Verified:** 2026-12-16
+> **Live Port:** `http://localhost:5052`
+> **Test Status:** `test_system.py` (11/11 PASS) & `test_accuracy.py` (12/12 PASS)
+> **GitHub Backup:** Private repo `https://github.com/Krrish1411/Insurance_extractor-.git` (`main` branch, clean code + extension only)
+
+---
+
+## Active Roadmap
+
+### Phase 1: Stability, Dec 2026 IRDAI Format Support & Daily Reliability (Current)
+- ✅ Modular architecture (`app.py` 53 lines, `routes/`, `core/`, `core/insurers/`, `static/js/`, `extension/gmail/audit.js`) — verified 0 diff across 180 cached PDFs (`backups/baseline_cached_extraction.json`).
+- ✅ Finalized agency rule (`OD + TP == Net` restored: `Section 1-3 → TP`, `Section 4 + Add-On + Inspection → OD`).
+- ✅ Added Gmail single-attachment download fallback (`extension/gmail_content.js`).
+- ✅ Clean code + extension backed up to private GitHub repo.
+- ⏳ **Pending Real PDFs:** Update insurer regexes in `extract_policy_v2.py` & `core/insurers/` once the user provides actual post-Dec 15, 2026 PDFs from **Tata AIG** (new 4-section layout + CIS pages), **Bajaj General** (`Section 4` left / `1-3` right), and **Go Digit**.
+
+### Phase 2: Browser Verification & Portal Polish
+- Verify Gmail single-attachment download live on real single-PDF emails after Chrome extension reload.
+- Verify live `mineinsu.com` cheque entry, 1-member Health Individual switch, and `Portal Setup` searchable comboboxes during daily inward sessions.
+- Run `compare_excel/compare_excels.py` (`PutUpRegister.xls` vs `AUTO_INWARD_SHEET.xlsx`) end-of-day audit when needed.
+
+### Phase 3: Longer-Term Upgrades (Backlog from `UPCOMING_FEATURES.md`)
+- End-of-day missing-UID / CO-mismatch reconciliation modal directly inside Workstation.
+- Accurate MineInsu GST `myFunc()` live preview (₹2–4 rounding preview before opening portal).
+- Studio UI (`/studio`) completion if user chooses to replace or merge Classic/Pro views.
+- Optional Autopilot queue with human-in-the-loop safety pause gates.
+
+---
+
+## Exact Next 3 Tasks
+1. **Reload Extension & Test Single-Attachment Gmail:** Click Reload in `chrome://extensions`, test `⚡ Send + Download Folder` on an email with only 1 PDF attachment, and confirm it downloads cleanly into `Downloads/insurance_cases_v4/`.
+2. **Collect New Dec 15+ IRDAI PDFs (Tata AIG, Bajaj, Go Digit):** As soon as real new-format policy PDFs arrive in Gmail, inspect their exact `pdftotext` output (`Section I/II/III/IV` + CIS pages) and update extractor rules so `Section 1-3 → TP` and `Section 4 + Add-On + Inspection → OD`.
+3. **Run Post-Regex Verification:** Whenever any new insurer regex is added, run `./venv/bin/python test_system.py` + `./venv/bin/python test_accuracy.py` + cached baseline check to ensure 0 regressions on existing 180+ formats.
