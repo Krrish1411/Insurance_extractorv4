@@ -2,6 +2,10 @@
 
 *(Keep only the latest 10 entries; newest at top.)*
 
+## 2026-12-16 (2) — Added Operator Daily Workflow Memory
+- **New Memory Doc ([memory/WORKFLOW.md](file:///mnt/data1/Coding/insurance_extractor_v4_beta/memory/WORKFLOW.md)):** Documented operator role, input formats, and the full 5-part end-to-end daily workflow (Gmail → Workstation `:5052` → `mineinsu.com` → Master Excel → Gmail Reply/Audit).
+- **Updated [memory/PROJECT_MAP.md](file:///mnt/data1/Coding/insurance_extractor_v4_beta/memory/PROJECT_MAP.md):** Listed all `memory/` docs explicitly in the project tree.
+
 ## 2026-12-16 — Agency OD/TP Rule, Gmail 1-Attachment Fix, GitHub Backup & Memory Setup
 - **Gmail Single-Attachment Download (`extension/gmail_content.js`):** Added hover + single download icon fallback when `"Download all"` button is not present.
 - **Agency Final IRDAI Premium Rule:** Confirmed with agency — `Section 1-3 → TP` and `Section 4 + Add-On + Inspection → OD`, keeping strict `OD + TP == Net` validation in `core/validator.py` (no separate `Other TP` split on `mineinsu.com`).

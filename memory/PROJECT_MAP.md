@@ -62,6 +62,12 @@ insurance_extractor_v4_beta/
 │   └── styles.css              # Extension floating bar & modal styles
 ├── compare_excel/              # Standalone Excel vs PutUpRegister comparison tool
 ├── memory/                     # Persistent project memory for AI sessions (do not delete)
+│   ├── WORKFLOW.md             # Operator profile & full step-by-step daily workflow
+│   ├── PROJECT_MAP.md          # Tech stack, folders & module connections
+│   ├── DO_NOT_BREAK.md         # Non-negotiable business, UX & safety rules
+│   ├── STATE.md                # Current phase roadmap & next 3 tasks
+│   ├── DECISIONS.md            # 1-line architecture/business reasons
+│   └── CHANGELOG.md            # Last 10 verified change entries
 ├── test_system.py              # 11 automated end-to-end backend tests
 └── test_accuracy.py            # 12 automated extraction, workflow & math tests
 ```
