@@ -183,7 +183,7 @@ function createPolicyCard(p, idx) {
         </button>
         ${p.other_documents && p.other_documents.length > 0 ? `<span class="badge-folder" title="${escAttr(p.other_documents.join(', '))}">📎 Supporting (${p.other_documents.length})</span>` : ''}
         ${p.case_dir && p.candidate_pdfs && p.candidate_pdfs.length > 1 ? `
-          <select class="text-input" style="font-size:0.72rem; padding:2px 6px; max-width:210px;" title="Auto-selected highest scoring Policy PDF; switch if wrong PDF" onchange="switchCandidatePdf('${p.file_id}', this.value)">
+          <select class="text-input" style="font-size:0.72rem; padding:2px 6px; max-width:210px;" title="Auto-selected highest scoring Policy PDF; switch if wrong PDF" onclick="event.stopPropagation()" onchange="switchCandidatePdf('${p.file_id}', this.value)">
             ${p.candidate_pdfs.map(c => `<option value="${escAttr(c.filename)}" ${c.filename === p.filename ? 'selected' : ''}>${c.filename === p.filename ? '✓ ' : ''}${escHtml(c.filename)} (${c.score})</option>`).join('')}
           </select>
         ` : ''}

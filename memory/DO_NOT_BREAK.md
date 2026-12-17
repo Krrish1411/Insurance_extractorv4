@@ -34,7 +34,8 @@
    - `4W Package` & `4W SA OD` require both Discount % (or `NO IDEA`) and `WITH ADD ON` / `WITH OUT ADD ON`; if missing, build **1 combined question** (`missing_query`).
 8. **Learning Engine Guard (`core/learning_engine.py`):** Never learn an alias rule when the original extracted value is empty, `"Pending"`, `"Blank"`, or `"NA"`.
 9. **India-First Date Format:** Always `DD/MM/YYYY` in Extractor & Excel, and `DD-MMM-YYYY` in `mineinsu.com` Flatpickr calendars (Day first!).
-10. **Cheque OCR (`core/cheque_detector.py`):** Scans 4 rotations, extracts IFSC bank / date / cheque no (without guessing random 6-digit numbers), sets `payment_mode = "CHEQUE"` so Workstation surfaces every cheque auto-filled on `mineinsu.com`.
+10. **Cheque OCR & Mail Guard (`core/cheque_detector.py`, `core/mail_parser.py`):** Mail fuzzy cheque hints (`cheq`/`chq`/`by check`) force `payment_mode = "CHEQUE"` without blindly picking `img_files[0]` (PAN/RC); OCR scans 4 rotations prioritizing non-KYC images, rejects PAN/Aadhaar cards, and syncs live to Workstation even if card is focused.
+11. **Crash-Safe Session Restore (`core/session_manager.py`, `core/session_db.py`, `static/js/workstation.js`):** Live edits auto-save via 450ms debounce + `pagehide` beacon to SQLite WAL (`data/workstation_state.db`) and auto-restore across browser/server restarts until `End Session` clears them. Tests MUST use `INS_TEST_MODE=1` isolated temp DBs.
 
 ---
 

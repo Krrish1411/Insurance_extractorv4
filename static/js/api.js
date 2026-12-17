@@ -218,6 +218,10 @@ async function switchCandidatePdf(fileId, filename) {
     if (idx >= 0) {
       policies[idx] = data.record;
       renderAllPolicies();
+      if (typeof updateDashboardMetrics === 'function') updateDashboardMetrics();
+      if (typeof appLayout !== 'undefined' && appLayout === 'pro' && typeof proPdfInitForFile === 'function') {
+        proPdfInitForFile(fileId);
+      }
     }
     showStatus(`✅ Extracted ${filename}`, 'success');
     setTimeout(hideStatus, 3000);
@@ -305,6 +309,13 @@ async function syncLatestSession() {
           const cardBeingEdited = cardEl && activeEl && cardEl.contains(activeEl);
           if (cardEl && !cardBeingEdited) {
             container.replaceChild(createPolicyCard(local, idx), cardEl);
+          } else if (cardEl && chequeChanged) {
+            const pmInp = document.getElementById(`input-${local.file_id}-payment_mode`);
+            if (pmInp) pmInp.value = localF.payment_mode || 'CHEQUE';
+            const pmLbl = document.getElementById(`label-${local.file_id}-payment_mode`);
+            if (pmLbl) { pmLbl.textContent = localF.payment_mode || 'CHEQUE'; pmLbl.classList.remove('is-placeholder'); }
+            const vb = document.getElementById(`val-banner-${local.file_id}`);
+            if (vb) vb.innerHTML = renderValidationBanner(local);
           }
         }
       }

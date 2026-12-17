@@ -562,9 +562,41 @@ function handleLiveInput(inputEl, fileId, key) {
   const prevEl = document.getElementById(`preview-${fileId}`);
   if (prevEl) prevEl.innerHTML = renderRowPreview(p);
   refreshPortalUiForCard(fileId);
+  scheduleLiveFieldSync(fileId, key, newVal);
 }
 
+const liveFieldSyncTimers = new Map();
+const pendingLivePayloads = new Map();
+
+function scheduleLiveFieldSync(fileId, key, val) {
+  const k = `${fileId}:${key}`;
+  pendingLivePayloads.set(k, { fileId, key, val });
+  if (liveFieldSyncTimers.has(k)) clearTimeout(liveFieldSyncTimers.get(k));
+  liveFieldSyncTimers.set(k, setTimeout(() => {
+    liveFieldSyncTimers.delete(k);
+    pendingLivePayloads.delete(k);
+    syncFieldBackend(fileId, key, val);
+  }, 450));
+}
+
+window.addEventListener('pagehide', () => {
+  if (!sessionId || pendingLivePayloads.size === 0) return;
+  pendingLivePayloads.forEach(({ fileId, key, val }) => {
+    try {
+      const blob = new Blob([JSON.stringify({ session_id: sessionId, file_id: fileId, field: key, value: val })], { type: 'application/json' });
+      navigator.sendBeacon('/api/field-update', blob);
+    } catch {}
+  });
+  pendingLivePayloads.clear();
+});
+
 async function syncFieldBackend(fileId, key, val) {
+  const k = `${fileId}:${key}`;
+  if (liveFieldSyncTimers.has(k)) {
+    clearTimeout(liveFieldSyncTimers.get(k));
+    liveFieldSyncTimers.delete(k);
+  }
+  pendingLivePayloads.delete(k);
   try {
     const resp = await fetch('/api/field-update', {
       method: 'POST',

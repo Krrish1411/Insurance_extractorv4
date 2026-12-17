@@ -17,7 +17,13 @@ DEFAULT_DB_PATH = os.path.join(BASE_DIR, "data", "workstation_state.db")
 
 class SessionSQLiteStore:
     def __init__(self, db_path=None):
-        self.db_path = db_path or DEFAULT_DB_PATH
+        if db_path:
+            self.db_path = db_path
+        elif os.environ.get("INS_TEST_MODE") == "1":
+            import tempfile, uuid
+            self.db_path = os.path.join(tempfile.gettempdir(), f"ins_test_state_{uuid.uuid4().hex[:8]}.db")
+        else:
+            self.db_path = DEFAULT_DB_PATH
         os.makedirs(os.path.dirname(self.db_path), exist_ok=True)
         self._lock = threading.Lock()
         self._init_schema()
@@ -50,6 +56,14 @@ class SessionSQLiteStore:
                 )
                 conn.execute(
                     "CREATE INDEX IF NOT EXISTS idx_policy_no ON policy_records(policy_no)"
+                )
+                conn.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS session_state (
+                        key TEXT PRIMARY KEY,
+                        value TEXT NOT NULL
+                    )
+                    """
                 )
                 conn.commit()
             finally:
@@ -104,7 +118,70 @@ class SessionSQLiteStore:
             conn = self._connect()
             try:
                 conn.execute("DELETE FROM policy_records WHERE session_id = ?", (session_id,))
+                row = conn.execute("SELECT value FROM session_state WHERE key = 'active_meta'").fetchone()
+                if row:
+                    try:
+                        meta = json.loads(row[0])
+                        if meta.get("session_id") == session_id:
+                            conn.execute("DELETE FROM session_state WHERE key = 'active_meta'")
+                    except Exception:
+                        pass
                 conn.commit()
+            finally:
+                conn.close()
+
+    def set_active_session(self, session_id, active_file_id="", folder_name="", session_path=""):
+        if not session_id:
+            return
+        meta = json.dumps(
+            {
+                "session_id": session_id,
+                "active_file_id": active_file_id or "",
+                "folder_name": folder_name or "",
+                "session_path": session_path or "",
+                "updated_at": datetime.now().isoformat(timespec="seconds"),
+            },
+            ensure_ascii=False,
+        )
+        with self._lock:
+            conn = self._connect()
+            try:
+                conn.execute(
+                    "INSERT INTO session_state (key, value) VALUES ('active_meta', ?) "
+                    "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                    (meta,),
+                )
+                conn.commit()
+            finally:
+                conn.close()
+
+    def get_latest_session_payload(self):
+        with self._lock:
+            conn = self._connect()
+            try:
+                row = conn.execute("SELECT value FROM session_state WHERE key = 'active_meta'").fetchone()
+                if not row:
+                    return None
+                meta = json.loads(row[0])
+                sid = meta.get("session_id") or ""
+                if not sid:
+                    return None
+                rows = conn.execute(
+                    "SELECT payload_json FROM policy_records WHERE session_id = ? ORDER BY updated_at ASC",
+                    (sid,),
+                ).fetchall()
+                records = []
+                for (raw_json,) in rows:
+                    try:
+                        records.append(json.loads(raw_json))
+                    except Exception:
+                        pass
+                if not records:
+                    return None
+                meta["records"] = records
+                return meta
+            except Exception:
+                return None
             finally:
                 conn.close()
 

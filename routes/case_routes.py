@@ -1091,7 +1091,7 @@ def ingest_downloaded_attachment():
     )
     if layer1_res.get("is_cheque"):
         _apply_cheque_detection(sid, file_id, layer1_res)
-    elif use_ocr and other_documents:
+    if use_ocr and other_documents and not layer1_res.get("image_filename"):
         _launch_cheque_ocr_bg(sid, file_id, target_dir, other_documents, subject, mail_body)
 
     return jsonify({
@@ -1110,11 +1110,17 @@ def ingest_downloaded_attachment():
 def _switch_record_to_pdf(sid, rec, candidate_path, target_filename):
     """Re-extract and swap a case record onto another PDF in its folder."""
     file_id = rec["file_id"]
+    old_name = str(rec.get("filename") or "").strip()
     new_data = _extract_or_fallback(candidate_path, orig_filename=target_filename)
     rec["filename"] = target_filename
     rec["raw_data"] = dict(new_data)
     rec["fields"] = dict(new_data)
     rec["edits"] = {}
+
+    cur_docs = [d for d in list(rec.get("other_documents") or []) if d != target_filename]
+    if old_name and old_name != target_filename and old_name not in cur_docs:
+        cur_docs.append(old_name)
+    rec["other_documents"] = cur_docs
 
     if rec.get("case_dir") and os.path.isdir(rec["case_dir"]):
         # Point directly at the single canonical file in case_dir without duplicating copies
@@ -1140,6 +1146,24 @@ def _switch_record_to_pdf(sid, rec, candidate_path, target_filename):
             rec["fields"]["agent_code"] = rec["tpa_code"]
         session_manager._recompute_record(rec, recalc_comm=False)
 
+    _refresh_portal_vehicle_on_record(rec, "make")
+    if rec.get("case_dir") and os.path.isdir(rec["case_dir"]):
+        layer1_res = cheque_detector.scan_case_images_for_cheque(
+            rec["case_dir"],
+            rec.get("other_documents", []),
+            mail_subject=rec.get("mail_subject", ""),
+            mail_body=rec.get("mail_body", ""),
+            use_ocr=False,
+        )
+        if layer1_res.get("is_cheque"):
+            _apply_cheque_detection(sid, file_id, layer1_res)
+    session_manager.save_session(sid)
+    session_manager._persist_session_log(
+        sid,
+        "pdf_switched",
+        {"file_id": file_id, "old_filename": old_name, "new_filename": target_filename},
+    )
+
 
 def _apply_cheque_detection(sid, file_id, res):
     """Apply detected cheque info to session record without blocking PDF ingest."""
@@ -1164,9 +1188,10 @@ def _apply_cheque_detection(sid, file_id, res):
     rec["cheque_detected_source"] = res.get("source", "ocr")
     session_manager._recompute_record(rec, recalc_comm=False)
     val = rec.get("validation") or {}
-    warn = f"💳 Cheque detected ({res.get('image_filename') or 'attachment'}) — verify Bank, Chq No, Date & Amount."
-    if warn not in (val.get("warnings") or []):
-        val.setdefault("warnings", []).append(warn)
+    warn = f"💳 Cheque detected ({res.get('image_filename') or 'mail/attachment'}) — verify Bank, Chq No, Date & Amount."
+    existing_warns = [w for w in (val.get("warnings") or []) if not str(w).startswith("💳 Cheque detected")]
+    existing_warns.append(warn)
+    val["warnings"] = existing_warns
     rec["validation"] = val
     session_manager.save_session(sid)
     session_manager._persist_session_log(sid, "cheque_detected", {"file_id": file_id, **res})

@@ -18,6 +18,10 @@ from comm_rules import compute_comm_pre
 from mail_parser import parse_mail_subject, fuse_mail_with_fields
 from validator import validate_case
 from learning_engine import learning_engine
+try:
+    from core.session_db import session_db
+except ImportError:
+    from session_db import session_db
 
 SESSIONS_DIR = os.path.abspath(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "sessions"))
 CORRECTIONS_LOG_PATH = os.path.abspath(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "correction_feedback.jsonl"))
@@ -30,6 +34,43 @@ class SessionManager:
         self.pending_mails = []  # queue of mail_context dicts sent by Gmail extension before PDF upload
         self.active_session_id = ""
         self.active_file_id = ""
+        self._restore_from_sqlite()
+
+    def _restore_from_sqlite(self):
+        """Restore the most recent unclosed session from SQLite WAL so browser/server restarts never lose edits."""
+        try:
+            payload = session_db.get_latest_session_payload()
+            if not payload or not payload.get("records"):
+                return
+            sid = payload["session_id"]
+            sess_path = payload.get("session_path") or os.path.join(SESSIONS_DIR, sid)
+            pdfs_dir = os.path.join(sess_path, "pdfs")
+            files_map = {}
+            for rec in payload["records"]:
+                fid = rec.get("file_id")
+                if not fid:
+                    continue
+                # Only restore if the PDF file still exists on disk (or keep record if archived)
+                pdf_p = rec.get("pdf_path") or ""
+                if pdf_p and not os.path.isfile(pdf_p):
+                    continue
+                files_map[fid] = rec
+            if not files_map:
+                return
+            self.sessions[sid] = {
+                "session_id": sid,
+                "folder_name": payload.get("folder_name") or os.path.basename(sess_path),
+                "session_path": sess_path,
+                "pdfs_dir": pdfs_dir,
+                "created_at": payload.get("updated_at") or datetime.now().isoformat(),
+                "files": files_map,
+                "events": [],
+            }
+            self.active_session_id = sid
+            afid = payload.get("active_file_id") or ""
+            self.active_file_id = afid if afid in files_map else next(iter(files_map.keys()))
+        except Exception:
+            pass
 
     def _recompute_record(self, file_rec, recalc_comm=False):
         fields = file_rec["fields"]
@@ -134,6 +175,10 @@ class SessionManager:
         self.active_session_id = session_id
         return self.sessions[session_id]
 
+    def save_session(self, session_id):
+        """Alias for _persist_session_log so callers can persist active session state cleanly."""
+        return self._persist_session_log(session_id)
+
     def _persist_session_log(self, session_id, event_type=None, details=None):
         """Continuously write session_log.json with timestamped audit events and field diffs."""
         sess = self.sessions.get(session_id)
@@ -179,6 +224,17 @@ class SessionManager:
         try:
             with open(log_path, "w", encoding="utf-8") as jf:
                 json.dump(log_data, jf, indent=2, ensure_ascii=False)
+        except Exception:
+            pass
+        try:
+            for fid, rec in sess["files"].items():
+                session_db.upsert_record(session_id, rec)
+            session_db.set_active_session(
+                session_id,
+                active_file_id=self.active_file_id or "",
+                folder_name=sess.get("folder_name", ""),
+                session_path=sess.get("session_path", ""),
+            )
         except Exception:
             pass
 
@@ -335,6 +391,10 @@ class SessionManager:
                     nxt = list(session["files"].values())[0]
                 self.active_file_id = nxt["file_id"] if nxt else None
             self._persist_session_log(session_id, "file_removed", {"file_id": file_id, "filename": file_rec.get("filename", "")})
+            try:
+                session_db.delete_record(file_id)
+            except Exception:
+                pass
             return True
         return False
 
@@ -687,6 +747,11 @@ class SessionManager:
             if self.active_session_id:
                 self.get_active_record()
         self.pending_mails.clear()
+        try:
+            if sid:
+                session_db.clear_session(sid)
+        except Exception:
+            pass
         return True
 
     def get_active_record(self):

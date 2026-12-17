@@ -2,6 +2,12 @@
 
 *(Keep only the latest 10 entries; newest at top.)*
 
+## 2026-12-17 — Fuzzy Mail Cheque, PAN Guard, Dynamic Switch-PDF & Crash-Safe Session Restore
+- **Cheque Detection (`core/mail_parser.py`, `core/cheque_detector.py`, `routes/case_routes.py`, `static/js/api.js`):** Added fuzzy cheque keyword matching (`cheq`, `chq`, `chque`, `cheuqe`, `by check`) to force `payment_mode = "CHEQUE"`, stopped blindly returning `img_files[0]` (PAN card) as the cheque image, added PAN/Aadhaar OCR rejection + non-KYC image priority, kept background OCR running even after mail signal, and synced cheque state cleanly to live cards even while focused.
+- **Dynamic Switch PDF (`routes/case_routes.py`, `static/js/card_renderer.js`, `static/js/api.js`):** Updated `_switch_record_to_pdf` to swap `other_documents`, refresh `portal_mapping`, re-run Layer 1 cheque detection, save session state, and reload Pro PDF viewer + metrics on switch.
+- **Crash/Browser-Close Auto-Save (`core/session_db.py`, `core/session_manager.py`, `static/js/workstation.js`, `test_system.py`, `test_accuracy.py`):** Added `SessionManager.save_session()` + SQLite WAL startup auto-restore (`_restore_from_sqlite()`), 450ms debounced live field sync + `pagehide` beacon flush, and isolated `INS_TEST_MODE=1` temp DBs for tests.
+- **Verification:** `py_compile`, `node --check`, `NEW_FIXES_UNIT_PASS`, `test_system.py` (11/11 PASS), `test_accuracy.py` (12/12 PASS).
+
 ## 2026-12-16 (7) — Batch Gmail Ingest Timeout Increase for Scanned PDFs
 - **Gmail Batch Ingest (`extension/gmail_content.js`):** Increased `waitForNextIngest` timeout from `28s` to `65s` so scanned PDFs undergoing Tesseract OCR (`~16s+` per PDF) don't falsely time out and skip during batch download.
 
@@ -45,6 +51,3 @@
 ## 2026-12-11 — Full Modular Refactor, Pro Settings Persistence & Workflow Polish
 - **Modular Structure:** Refactored monolithic `app.py` & frontend into `routes/`, `core/`, `core/insurers/`, `static/css/`, `static/js/`, `extension/shared/`, `extension/gmail/` — verified **0 differences across 180 cached PDFs** (`backups/v4_beta_2026-12-11.tar.gz`).
 - **Business & UI Fixes:** Restored TP `IDV = ""` in Excel (while `mineinsu.com` gets `0`), forced `Two Wheeler` product mapping for all 2W policies, set Package blank NCB to `"0"`, persisted 3-tab Settings across restarts, fixed global rupee tolerance in `mineinsu_content.js`, added `Open Mail` account index & blank separator rows between Excel sessions.
-
-## 2026-12-04 — Gmail Read-Only Unique-ID Audit & Audit Filters
-- **Unique-ID Audit (`extension/gmail/audit.js`):** Built fast read-only Gmail `view=pt` audit modal with local cache, custom date range, Inbox/All Mail scope, `INWARD SHEET` / `ALREADY DONE` skip logic, and sender identity filtering (ignores incoming mail numbers/CO amounts).

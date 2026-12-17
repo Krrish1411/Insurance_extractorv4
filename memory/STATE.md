@@ -1,6 +1,6 @@
 # Project State & Roadmap — Insurance Extractor Beta v4 Pro
 
-> **Last Verified:** 2026-12-16
+> **Last Verified:** 2026-12-17
 > **Live Port:** `http://localhost:5052`
 > **Test Status:** `test_system.py` (11/11 PASS) & `test_accuracy.py` (12/12 PASS)
 > **GitHub Backup:** Private repo `https://github.com/Krrish1411/Insurance_extractor-.git` (`main` branch, clean code + extension only)
@@ -18,6 +18,7 @@
 - ✅ Added Gmail single-attachment download fallback (`extension/gmail_content.js`).
 - ✅ Full-screen 4-section grouped Workstation UI & polished Extension popup/dock (backup: `backups/before_UI_changes.tar.gz` + Git tag `before-UI-changes`).
 - ✅ Classic/Pro layout split restored (old compact flat grid in **Classic**, 4-section grouped workspace in **Pro**) + live CO badge / Extraction Health sync + `SA TP` `IDV=0` & `TP == Net` validation fixes.
+- ✅ Fuzzy mail cheque detection, PAN-card cheque false-positive guard, dynamic `switch-pdf` promotion, and SQLite WAL crash/browser-close auto-save & restore (`INS_TEST_MODE=1` isolated for tests).
 - ✅ Clean code + extension backed up to private GitHub repo.
 - ⏳ **Pending Real PDFs:** Update insurer regexes in `extract_policy_v2.py` & `core/insurers/` once the user provides actual post-Dec 15, 2026 PDFs from **Tata AIG** (new 4-section layout + CIS pages), **Bajaj General** (`Section 4` left / `1-3` right), and **Go Digit**.
 
@@ -35,6 +36,6 @@
 ---
 
 ## Exact Next 3 Tasks
-1. **Mail Cheque Fuzzy Keyword → Force `CHEQUE` (`mail_parser.py`):** Detect spelling variations (`cheque`, `cheq`, `chq`, `check`, `chque`, etc.) in mail subject/body and force `payment_mode = "CHEQUE"` reliably.
-2. **Dynamic Switch PDF Fix (`routes/case_routes.py` + `static/js/`):** Fix switching to another PDF inside a case on Workstation so it actually switches, dynamically promotes that PDF as the main policy PDF (updating fields, `Open PDF`, and portal upload).
-3. **Crash/Browser-Close Auto-Save & Restore (`session_manager.py` + `session_db.py` + `api.js`):** Persist every manual edit/selection immediately and auto-restore the full active session (with edits) if the browser closes or refreshes accidentally.
+1. **Reload Extension & Test Live Workflow:** Click Reload in `chrome://extensions`, restart Flask (`./venv/bin/python app.py`), and verify single-attachment Gmail download, cheque detection (with PAN card attached), `switch-pdf`, and browser-close auto-restore.
+2. **Collect New Dec 15+ IRDAI PDFs (Tata AIG, Bajaj, Go Digit):** As soon as real new-format policy PDFs arrive in Gmail, inspect their exact `pdftotext` output (`Section I/II/III/IV` + CIS pages) and update extractor rules so `Section 1-3 → TP` and `Section 4 + Add-On + Inspection → OD`.
+3. **Run Post-Regex Verification:** Whenever any new insurer regex is added, run `./venv/bin/python test_system.py` + `./venv/bin/python test_accuracy.py` + cached baseline check to ensure 0 regressions on existing 180+ formats.

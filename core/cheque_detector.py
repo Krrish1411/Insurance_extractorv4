@@ -62,17 +62,31 @@ def ocr_available():
     return True, "ready"
 
 
+_MAIL_CHEQUE_RE = re.compile(
+    r"(?:\b(?:cheq(?:ue|u|e|a)?|chq(?:ue)?|chque|cheuqe|cheaque|chaque)\b|"
+    r"(?:=|\-|by\s+|via\s+|mode\s*[:=]\s*)\bcheck\b|"
+    r"\bcheck\s*(?:no\.?|#|date|amt|amount|payment|copy|attach))",
+    re.I,
+)
+
+_KYC_EXCLUDE_RE = re.compile(
+    r"(?:income\s*tax\s*department|permanent\s*account\s*number|govt\.?\s*of\s*india|"
+    r"unique\s*identification|aadhaar|aadhar|driving\s*licen[cs]e|certificate\s*of\s*registration|"
+    r"\b[A-Z]{5}\d{4}[A-Z]\b)",
+    re.I,
+)
+
+_KYC_FILENAME_HINTS = ("pan", "aadhar", "aadhaar", "kyc", "rc_", "_rc", "dl_", "_dl", "licen", "selfie", "photo")
+
+
 def has_cheque_filename_or_mail_signal(filenames, mail_subject="", mail_body=""):
     """Layer 1: Fast zero-OCR check for explicit cheque hints in filenames or mail."""
     for fn in filenames or []:
         low = os.path.basename(str(fn)).lower()
         if any(tok in low for tok in ("cheque", "chq", "check_")) and low.endswith(IMAGE_EXTS + (".pdf",)):
             return os.path.basename(str(fn))
-    combined = f"{mail_subject or ''} {mail_body or ''}".lower()
-    if re.search(r"\b(?:chq|cheque)\b", combined):
-        for fn in filenames or []:
-            if str(fn).lower().endswith(IMAGE_EXTS):
-                return os.path.basename(str(fn))
+    combined = f"{mail_subject or ''} {mail_body or ''}"
+    if _MAIL_CHEQUE_RE.search(combined):
         return "__mail_signal__"
     return ""
 
@@ -88,6 +102,8 @@ def parse_cheque_ocr_text(text):
         return {"is_cheque": False}
 
     marker_hits = sum(1 for pat in _CHEQUE_MARKERS if re.search(pat, low))
+    if _KYC_EXCLUDE_RE.search(raw) and marker_hits < 2:
+        return {"is_cheque": False}
     has_6digit = bool(re.search(r"\b\d{6}\b", raw))
     # Require >= 2 cheque markers OR (1 marker + 6-digit number + 'bank')
     is_cheque = marker_hits >= 2 or (marker_hits >= 1 and has_6digit and "bank" in low)
@@ -155,7 +171,7 @@ def scan_case_images_for_cheque(case_dir, filenames, mail_subject="", mail_body=
         if sig == "__mail_signal__":
             return {
                 "is_cheque": True,
-                "image_filename": img_files[0] if img_files else "",
+                "image_filename": "",
                 "bank_name": "",
                 "chq_no": "",
                 "chq_date": "",
@@ -166,12 +182,28 @@ def scan_case_images_for_cheque(case_dir, filenames, mail_subject="", mail_body=
 
     ok, _ = ocr_available()
     if not ok:
+        if sig == "__mail_signal__":
+            return {
+                "is_cheque": True,
+                "image_filename": "",
+                "bank_name": "",
+                "chq_no": "",
+                "chq_date": "",
+                "chq_amount": "",
+                "source": "mail",
+            }
         return {"is_cheque": False}
 
     from PIL import Image, ImageOps, ImageFilter
     import pytesseract
 
-    for fn in img_files:
+    # Prioritize non-KYC filenames first so PAN/Aadhaar/RC photos aren't scanned before the cheque photo
+    ordered_imgs = sorted(
+        img_files,
+        key=lambda fn: 1 if any(k in os.path.basename(fn).lower() for k in _KYC_FILENAME_HINTS) else 0,
+    )
+
+    for fn in ordered_imgs:
         fpath = os.path.join(case_dir, fn)
         if not os.path.isfile(fpath):
             continue
@@ -199,4 +231,14 @@ def scan_case_images_for_cheque(case_dir, filenames, mail_subject="", mail_body=
                         return {**parsed, "image_filename": fn, "source": "ocr"}
         except Exception:
             continue
+    if sig == "__mail_signal__":
+        return {
+            "is_cheque": True,
+            "image_filename": "",
+            "bank_name": "",
+            "chq_no": "",
+            "chq_date": "",
+            "chq_amount": "",
+            "source": "mail",
+        }
     return {"is_cheque": False}

@@ -89,12 +89,22 @@ def parse_mail_subject(subject, mail_date="", mail_body=""):
         "client_name_hint": "",
         "insurer_hint": "",
         "existing_unique_id": "",
+        "payment_mode_hint": "",
     }
     if not raw and not body_raw:
         return result
 
     # Detect explicit Add-On remark in subject or body
     combined_for_remark = f"{raw}\n{body_raw}"
+    # Fuzzy cheque detection in subject/body (handles typos like cheq, chq, chque, cheqe, cheuqe, cheaque, by check)
+    if re.search(
+        r"(?:\b(?:cheq(?:ue|u|e|a)?|chq(?:ue)?|chque|cheuqe|cheaque|chaque)\b|"
+        r"(?:=|\-|by\s+|via\s+|mode\s*[:=]\s*)\bcheck\b|"
+        r"\bcheck\s*(?:no\.?|#|date|amt|amount|payment|copy|attach))",
+        combined_for_remark,
+        re.I,
+    ):
+        result["payment_mode_hint"] = "CHEQUE"
     working = raw
 
     # Strip trailing reply Unique ID like " - 13035" if present at end
@@ -266,6 +276,9 @@ def fuse_mail_with_fields(fields, mail_parsed):
 
     if mail_parsed.get("mail_co"):
         updated["mail_co"] = mail_parsed["mail_co"]
+
+    if mail_parsed.get("payment_mode_hint") == "CHEQUE":
+        updated["payment_mode"] = "CHEQUE"
 
     if mail_parsed.get("ncb_hint") and updated.get("prod") not in ("Health", "SME"):
         cur_ncb = str(updated.get("ncb") or "").strip()

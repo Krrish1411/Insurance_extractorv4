@@ -12,6 +12,7 @@ Tests:
 
 import io
 import os
+os.environ["INS_TEST_MODE"] = "1"
 import json
 import zipfile
 from app import app

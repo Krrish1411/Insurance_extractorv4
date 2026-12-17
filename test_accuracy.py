@@ -13,6 +13,7 @@ import contextlib
 import glob
 import io
 import os
+os.environ["INS_TEST_MODE"] = "1"
 import shutil
 import tempfile
 import zipfile
