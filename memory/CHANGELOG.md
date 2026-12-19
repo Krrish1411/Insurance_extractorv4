@@ -2,6 +2,9 @@
 
 *(Keep only the latest 10 entries; newest at top.)*
 
+## 2026-12-19 (5) — Phase 5: Dec 15+ Benchmark Queue Generated
+- **Benchmark Queue (`data/dec15_benchmark_queue.json`, gitignored):** Generated **140 clean post-Dec 15 items** from `DEC 26 SHEET (1).xlsx` (skipped Row 391 `6207059428`): Bajaj 79, Tata AIG 19, Go Digit 12, Zuno 7, ICICI 4, Liberty 4.
+
 ## 2026-12-19 (4) — Phase 4: 3-Way Day-End Verifier Foundation
 - **New Module (`core/day_end_verifier.py`):** Zero-dependency stdlib HTML `.xls` parser (`parse_html_xls`) for MineInsu `PutUpRegister.xls` exports + 5-bucket reconciliation (`matched`, `amount_mismatch`, `missing_in_portal`, `missing_in_excel`, `missing_uid_in_mail`).
 - **Verification:** Verified with mock HTML `.xls` unit check (`DAY_END_VERIFIER_OK`).
