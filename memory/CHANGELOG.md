@@ -2,6 +2,10 @@
 
 *(Keep only the latest 10 entries; newest at top.)*
 
+## 2026-12-19 (4) — Phase 4: 3-Way Day-End Verifier Foundation
+- **New Module (`core/day_end_verifier.py`):** Zero-dependency stdlib HTML `.xls` parser (`parse_html_xls`) for MineInsu `PutUpRegister.xls` exports + 5-bucket reconciliation (`matched`, `amount_mismatch`, `missing_in_portal`, `missing_in_excel`, `missing_uid_in_mail`).
+- **Verification:** Verified with mock HTML `.xls` unit check (`DAY_END_VERIFIER_OK`).
+
 ## 2026-12-19 (3) — Phase 3: Cleanup (Removed Unused Studio UI & Stale :5051 Refs)
 - **Removed Unused Studio UI (`templates/studio.html`, `routes/extract_routes.py`, `templates/index.html`):** Deleted the unused 1,004-line `studio.html` template, removed `/studio` route, and cleaned up the `✨ Studio` header link.
 - **Docs Sync (`README.md`, `UPCOMING_FEATURES.md`):** Updated stale `:5051` port references to `:5052`.
