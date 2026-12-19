@@ -2,6 +2,10 @@
 
 *(Keep only the latest 10 entries; newest at top.)*
 
+## 2026-12-19 (3) — Phase 3: Cleanup (Removed Unused Studio UI & Stale :5051 Refs)
+- **Removed Unused Studio UI (`templates/studio.html`, `routes/extract_routes.py`, `templates/index.html`):** Deleted the unused 1,004-line `studio.html` template, removed `/studio` route, and cleaned up the `✨ Studio` header link.
+- **Docs Sync (`README.md`, `UPCOMING_FEATURES.md`):** Updated stale `:5051` port references to `:5052`.
+
 ## 2026-12-19 (2) — Phase 2: Audit Safety Fixes (Atomic Excel Save, Error Logger, GST/OCR & XSS Guard)
 - **Error Logger (`core/error_logger.py`):** Added lightweight bounded local error logger (`data/error_log.txt`, auto-truncates at 512 KB, disabled in `INS_TEST_MODE=1`).
 - **Atomic Excel Save (`core/excel_writer.py`):** Added `_file_lock` (`threading.Lock`) and `_atomic_save()` (`.tmp.xlsx` + `os.replace()`) so interrupted saves can never corrupt the master `.xlsx`.

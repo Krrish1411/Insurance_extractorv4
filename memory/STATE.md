@@ -21,6 +21,7 @@
 - ✅ Fuzzy mail cheque detection, PAN-card cheque false-positive guard, dynamic `switch-pdf` promotion, and SQLite WAL crash/browser-close auto-save & restore (`INS_TEST_MODE=1` isolated for tests).
 - ✅ **Phase 1 Plan Complete:** `DEC 26 SHEET (1).xlsx` merged cleanly (`core/agent_db.py` header-name detection for `SUB SM`, **215 unique TPA codes**), dynamic `N ENTRY` Travel extraction + grouped `<Client Name> = <Unique ID>` reply, Gmail `"Press / for Help me write"` placeholder strip (`getRealComposeText`), and `chq`/`=CHQ=`/`chqno` matching.
 - ✅ **Phase 2 Audit Safety Complete:** `core/error_logger.py`, atomic `.tmp.xlsx` + `os.replace()` save in `core/excel_writer.py`, `_detect_gst_multiplier()` + wider OCR fallback in `extract_policy_v2.py`, and XSS escaping in `extension/gmail/audit.js`.
+- ✅ **Phase 3 Cleanup Complete:** Removed unused `templates/studio.html` + `/studio` route + `✨ Studio` link; updated stale `:5051` refs to `:5052`.
 - ✅ Clean code + extension backed up to private GitHub repo.
 - ⏳ **Pending Real PDFs:** Update insurer regexes in `extract_policy_v2.py` & `core/insurers/` once the user provides actual post-Dec 15, 2026 PDFs from **Tata AIG** (new 4-section layout + CIS pages), **Bajaj General** (`Section 4` left / `1-3` right), and **Go Digit**.
 

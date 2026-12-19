@@ -17,7 +17,7 @@ venv\Scripts\python.exe app.py
 ```
 
 Then open your web browser at:
-`http://localhost:5051`
+`http://localhost:5052`
 
 ---
 

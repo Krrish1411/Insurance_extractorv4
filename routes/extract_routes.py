@@ -192,12 +192,6 @@ def extract():
 
 # ─── Serve PDF in New Tab & Purge ────────────────────────────────────────────
 
-@extract_bp.route("/studio")
-def studio_view():
-    """Brand-new scratch-built Workstation Studio UI (/studio) alongside Classic UI (/)."""
-    return render_template("studio.html")
-
-
 @extract_bp.route("/api/pdf-pages/<session_id>/<file_id>")
 def api_pdf_pages(session_id, file_id):
     imgs = _ensure_pdf_preview_pages(file_id, session_id)
