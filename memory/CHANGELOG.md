@@ -2,6 +2,9 @@
 
 *(Keep only the latest 10 entries; newest at top.)*
 
+## 2026-12-19 (6) — Fix `msg with ID` & Accepted `CO` in Batch + Multi-Entry Replies
+- **Batch IDs Reply Fix (`extension/gmail_content.js`):** Ensured `startBatchSendUniqueIds()` appends `uid_extra_msg` and accepted `CO = <actual>` for both single and grouped multi-entry (`N ENTRY` Travel) threads, matching single `Insert Unique ID`.
+
 ## 2026-12-19 (5) — Phase 5: Dec 15+ Benchmark Queue Generated
 - **Benchmark Queue (`data/dec15_benchmark_queue.json`, gitignored):** Generated **140 clean post-Dec 15 items** from `DEC 26 SHEET (1).xlsx` (skipped Row 391 `6207059428`): Bajaj 79, Tata AIG 19, Go Digit 12, Zuno 7, ICICI 4, Liberty 4.
 

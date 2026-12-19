@@ -724,15 +724,36 @@
         let replyBody = "";
         let okLabel = "";
         if (group.items.length > 1) {
-          const lines = group.items.map((it) => {
+          const lines = [];
+          const extras = [];
+          for (const it of group.items) {
             const cname = String(it.client_name || "").trim() || `#${it.case_seq || ""}`;
-            return `${cname} = ${String(it.unique_id || "").trim()}`;
-          });
-          replyBody = lines.join("\n");
+            lines.push(`${cname} = ${String(it.unique_id || "").trim()}`);
+            if (it.accept_co_diff) {
+              const actualCo = String(it.comm_pre || (it.fields && it.fields.comm_pre) || "").trim();
+              if (actualCo) {
+                const coLine = `CO = ${actualCo}` + (cname ? ` (${cname})` : "");
+                if (!extras.includes(coLine)) extras.push(coLine);
+              }
+            }
+            const extraMsg = String(it.uid_extra_msg || "").trim();
+            if (extraMsg && !extras.includes(extraMsg)) {
+              extras.push(extraMsg);
+            }
+          }
+          replyBody = lines.concat(extras).join("\n");
           okLabel = `${group.items.length} IDs (${allUids.join(", ")})`;
         } else {
           const uid = allUids[0];
+          const extraMsg = String(item.uid_extra_msg || "").trim();
           replyBody = String(item.reply_text || uid).trim();
+          if (item.accept_co_diff && !/\bCO\s*=/i.test(replyBody)) {
+            const actualCo = String(item.comm_pre || (item.fields && item.fields.comm_pre) || "").trim();
+            if (actualCo) replyBody = `${replyBody}\nCO = ${actualCo}`;
+          }
+          if (extraMsg && !replyBody.includes(extraMsg)) {
+            replyBody = `${replyBody}\n${extraMsg}`;
+          }
           okLabel = `#${item.case_seq || ""} ID ${uid}`;
         }
 
