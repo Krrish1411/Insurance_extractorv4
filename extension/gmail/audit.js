@@ -516,17 +516,22 @@
                 </tr>
               </thead>
               <tbody>
-                ${missing.map((m) => `
+                ${missing.map((m) => {
+                  const esc = (v) => String(v ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+                  const safeHref = /^https?:\/\//i.test(String(m.link || "")) ? esc(m.link) : "#";
+                  const safeCount = Number.isFinite(Number(m.msgCount)) ? Math.max(1, Number(m.msgCount)) : 1;
+                  return `
                   <tr style="border-bottom:1px solid #1e293b;">
-                    <td style="padding:6px;white-space:nowrap;color:#cbd5e1;">${m.dateStr || "-"}</td>
-                    <td style="padding:6px;max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${m.isUnread ? "🔵 " : ""}${(m.sender || "").replace(/</g, "&lt;")}</td>
+                    <td style="padding:6px;white-space:nowrap;color:#cbd5e1;">${esc(m.dateStr || "-")}</td>
+                    <td style="padding:6px;max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${m.isUnread ? "🔵 " : ""}${esc(m.sender || "")}</td>
                     <td style="padding:6px;">
-                      <div style="font-weight:700;color:#f8fafc;">${(m.subj || "").replace(/</g, "&lt;")}</div>
-                      <div style="color:#94a3b8;font-size:11px;">${(m.lastPreview || "").replace(/</g, "&lt;")}</div>
+                      <div style="font-weight:700;color:#f8fafc;">${esc(m.subj || "")}</div>
+                      <div style="color:#94a3b8;font-size:11px;">${esc(m.lastPreview || "")}</div>
                     </td>
-                    <td style="padding:6px;text-align:center;">${m.msgCount || 1}</td>
-                    <td style="padding:6px;white-space:nowrap;"><a href="${m.link}" target="_blank" style="color:#60a5fa;font-weight:700;text-decoration:none;">Open ↗</a></td>
-                  </tr>`).join("")}
+                    <td style="padding:6px;text-align:center;">${safeCount}</td>
+                    <td style="padding:6px;white-space:nowrap;"><a href="${safeHref}" target="_blank" rel="noopener noreferrer" style="color:#60a5fa;font-weight:700;text-decoration:none;">Open ↗</a></td>
+                  </tr>`;
+                }).join("")}
               </tbody>
             </table>`;
         }

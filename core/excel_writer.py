@@ -8,6 +8,7 @@ types cleanly, and supports updating UNIQUE ID in-place once captured.
 
 import os
 import shutil
+import threading
 from datetime import datetime
 import openpyxl
 
@@ -83,6 +84,8 @@ def _sanitize_xlsx_filename(name):
 
 
 class AutomatedExcelWriter:
+    _file_lock = threading.Lock()
+
     def __init__(self, target_path=None, template_path=None):
         base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
         self.data_dir = os.path.join(base_dir, "data")
@@ -310,7 +313,7 @@ class AutomatedExcelWriter:
             ws, fields, policy_type=policy_type, tpa_code=tpa_code, unique_id=unique_id, login_date=login_date,
             add_session_gap=need_gap,
         )
-        wb.save(target_path)
+        self._atomic_save(wb, target_path)
         self._mark_session_written(target_path, session_id)
         return {
             "success": True,
@@ -366,7 +369,7 @@ class AutomatedExcelWriter:
             else:
                 inserted_count += 1
 
-        wb.save(target_path)
+        self._atomic_save(wb, target_path)
         self._mark_session_written(target_path, session_id)
         return {
             "success": True,
@@ -394,8 +397,22 @@ class AutomatedExcelWriter:
             return {"success": False, "error": f"Policy '{policy_no}' not found in Automated Excel yet."}
 
         ws.cell(target_row, 2).value = _to_excel_val(2, unique_id)
-        wb.save(target_path)
+        self._atomic_save(wb, target_path)
         return {"success": True, "row_num": target_row, "unique_id": unique_id, "filename": os.path.basename(target_path)}
+
+    @staticmethod
+    def _atomic_save(wb, target_path):
+        tmp_path = f"{target_path}.tmp.xlsx"
+        try:
+            wb.save(tmp_path)
+            os.replace(tmp_path, target_path)
+        except Exception:
+            if os.path.exists(tmp_path):
+                try:
+                    os.remove(tmp_path)
+                except OSError:
+                    pass
+            raise
 
     def get_workbook_info(self, session_id=None):
         target_path = self.resolve_target_path(session_id=session_id)

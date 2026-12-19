@@ -3351,7 +3351,22 @@ def get_payment_mode(text):
 
 # ─── Master extractor ─────────────────────────────────────────────────────────
 
-def _ocr_scanned_pdf(pdf_path, max_pages=3):
+def _detect_gst_multiplier(text):
+    """Detect explicit GST rate (5% / 12% / 18%) from policy text; default 1.18."""
+    if not text:
+        return 1.18
+    if re.search(r'(?:IGST|GST)\s*[@:]?\s*5(?:\.0+)?\s*%', text, re.I) or (
+        re.search(r'CGST\s*[@:]?\s*2\.5\s*%', text, re.I) and re.search(r'SGST\s*[@:]?\s*2\.5\s*%', text, re.I)
+    ):
+        return 1.05
+    if re.search(r'(?:IGST|GST)\s*[@:]?\s*12(?:\.0+)?\s*%', text, re.I) or (
+        re.search(r'CGST\s*[@:]?\s*6(?:\.0+)?\s*%', text, re.I) and re.search(r'SGST\s*[@:]?\s*6(?:\.0+)?\s*%', text, re.I)
+    ):
+        return 1.12
+    return 1.18
+
+
+def _ocr_scanned_pdf(pdf_path, max_pages=4):
     """Run lightweight pdftoppm + tesseract OCR ONLY for image-only/scanned PDFs."""
     import tempfile
     import glob as _glob
@@ -3389,10 +3404,13 @@ def extract_all(pdf_path):
         col_text = (split_columns_text(pages) if pages else raw_text).replace('\xad', '-')
         text = raw_text
 
-    # Scanned PDF detection: hardly any text on any page -> run OCR fallback ONLY here
+    # Scanned PDF detection: hardly any text (or tiny non-policy text) -> run OCR fallback ONLY here
     scanned_ocr_used = False
     non_ws = re.sub(r'\s+', '', text)
-    if len(non_ws) < 40:
+    needs_ocr = len(non_ws) < 40 or (
+        len(non_ws) < 120 and not re.search(r'policy|premium|insured|sum|total', text, re.I)
+    )
+    if needs_ocr:
         ocr_txt = _ocr_scanned_pdf(pdf_path)
         ocr_non_ws = re.sub(r'\s+', '', ocr_txt)
         if len(ocr_non_ws) >= 40:
@@ -3500,7 +3518,7 @@ def extract_all(pdf_path):
     office_remark = BLANK
     discount = BLANK
 
-    # User requirement: for TP make IDV 0 for excel also not blank
+    # User rule: TP IDV is '0' internally (for mineinsu.com portal); build_mis_row() blanks it for Excel Col AG
     if 'tp' in sub_prod.lower():
         sum_idv = "0"
 

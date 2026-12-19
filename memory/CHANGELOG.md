@@ -2,6 +2,12 @@
 
 *(Keep only the latest 10 entries; newest at top.)*
 
+## 2026-12-19 (2) — Phase 2: Audit Safety Fixes (Atomic Excel Save, Error Logger, GST/OCR & XSS Guard)
+- **Error Logger (`core/error_logger.py`):** Added lightweight bounded local error logger (`data/error_log.txt`, auto-truncates at 512 KB, disabled in `INS_TEST_MODE=1`).
+- **Atomic Excel Save (`core/excel_writer.py`):** Added `_file_lock` (`threading.Lock`) and `_atomic_save()` (`.tmp.xlsx` + `os.replace()`) so interrupted saves can never corrupt the master `.xlsx`.
+- **Extractor Safety (`extract_policy_v2.py`):** Added `_detect_gst_multiplier()` (detects explicit 5% / 12% / 18% GST), widened OCR fallback trigger for tiny non-policy text (`max_pages=4`), and fixed stale TP IDV comment.
+- **XSS Guard (`extension/gmail/audit.js`):** Escaped `dateStr`, `sender`, `subj`, `lastPreview`, `msgCount`, and enforced `http/https` href validation in the Unique ID Audit modal.
+
 ## 2026-12-19 — Phase 1: Gmail AI Hint Fix, Dynamic N-Entry Travel, CHQ Match & DEC 26 TPA Merge
 - **DEC 26 TPA Merge (`core/agent_db.py`):** Added header-name column detection (handles `DEC 26` new `Col E = SUB SM` shifting Phone to `Col F` and Email to `Col G`), trims whitespace inside emails (`TPA0906`), deduplicates duplicate codes, and merges missing `NOV 26` codes as fallback (**215 total unique codes**).
 - **Dynamic N-Entry Travel (`core/mail_parser.py`, `core/session_manager.py`, `routes/case_routes.py`, `extension/gmail_content.js`):** Added `TARVEL`/`TRAVL`/`TRVEL` typo tolerance, dynamic `N >= 2` entry extraction (`entry_count_hint`), multi-PDF registration sharing one Gmail thread, and grouped **1-reply-per-thread** `<Client Name> = <Unique ID>` replies in both single & batch Gmail modes.
