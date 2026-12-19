@@ -128,6 +128,35 @@ class SessionManager:
         return "\n".join(lines)
 
     @staticmethod
+    def build_thread_reply_text(records):
+        """
+        Single record -> exact build_uid_reply_text(rec).
+        Multi-entry records sharing a thread (e.g., 2/3/5/7 Travel entries) -> '<Client Name> = <Unique ID>' per line.
+        """
+        valid = [r for r in (records or []) if str((r or {}).get("unique_id") or "").strip()]
+        if not valid:
+            return ""
+        if len(valid) == 1:
+            return SessionManager.build_uid_reply_text(valid[0])
+        lines = []
+        extras = []
+        for rec in valid:
+            uid = str(rec.get("unique_id") or "").strip()
+            cname = str((rec.get("fields") or {}).get("client_name") or "").strip()
+            if cname and cname.lower() != "pending":
+                lines.append(f"{cname} = {uid}")
+            else:
+                lines.append(uid)
+            if rec.get("accept_co_diff"):
+                actual_co = str((rec.get("fields") or {}).get("comm_pre") or "").strip()
+                if actual_co:
+                    extras.append(f"CO = {actual_co}" + (f" ({cname})" if cname else ""))
+            extra = str(rec.get("uid_extra_msg") or "").strip()
+            if extra and extra not in extras:
+                extras.append(extra)
+        return "\n".join(lines + extras)
+
+    @staticmethod
     def get_effective_missing_query(file_rec):
         custom = str((file_rec or {}).get("custom_missing_query") or "").strip()
         if file_rec.get("use_custom_missing") and custom:
@@ -735,6 +764,30 @@ class SessionManager:
                 if rec_pol == norm_pol and self._norm_subj(rec.get("mail_subject")) == norm_subj:
                     return rec
         return None
+
+    def find_records_by_thread(self, thread_id="", subject="", session_id=None):
+        """Return ALL policy records matching a Gmail thread_id or normalized subject, ordered by case_seq."""
+        tid = str(thread_id or "").strip()
+        norm_subj = self._norm_subj(subject)
+        if not tid and not norm_subj:
+            return "", []
+        search_sids = (
+            [session_id]
+            if (session_id and session_id in self.sessions)
+            else list(reversed(list(self.sessions.keys())))
+        )
+        for sid in search_sids:
+            sess = self.sessions.get(sid) or {}
+            hits = []
+            for rec in (sess.get("files") or {}).values():
+                if tid and rec.get("mail_thread_id") == tid:
+                    hits.append(rec)
+                elif norm_subj and self._norm_subj(rec.get("mail_subject")) == norm_subj:
+                    hits.append(rec)
+            if hits:
+                hits.sort(key=lambda r: int(r.get("case_seq") or 999999))
+                return sid, hits
+        return "", []
 
     def clear_session(self, session_id=None):
         sid = session_id or self.active_session_id

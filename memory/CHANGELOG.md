@@ -2,6 +2,13 @@
 
 *(Keep only the latest 10 entries; newest at top.)*
 
+## 2026-12-19 — Phase 1: Gmail AI Hint Fix, Dynamic N-Entry Travel, CHQ Match & DEC 26 TPA Merge
+- **DEC 26 TPA Merge (`core/agent_db.py`):** Added header-name column detection (handles `DEC 26` new `Col E = SUB SM` shifting Phone to `Col F` and Email to `Col G`), trims whitespace inside emails (`TPA0906`), deduplicates duplicate codes, and merges missing `NOV 26` codes as fallback (**215 total unique codes**).
+- **Dynamic N-Entry Travel (`core/mail_parser.py`, `core/session_manager.py`, `routes/case_routes.py`, `extension/gmail_content.js`):** Added `TARVEL`/`TRAVL`/`TRVEL` typo tolerance, dynamic `N >= 2` entry extraction (`entry_count_hint`), multi-PDF registration sharing one Gmail thread, and grouped **1-reply-per-thread** `<Client Name> = <Unique ID>` replies in both single & batch Gmail modes.
+- **Gmail AI Hint Fix (`extension/gmail_content.js`):** Added `getRealComposeText(box)` to strip Gmail's `"Press / for Help me write"` placeholder before pasting Unique IDs.
+- **Fuzzy `chq` Match (`core/mail_parser.py`, `core/cheque_detector.py`):** Expanded cheque detection to match `chq`, `=CHQ=`, `chqno`, `chq\d`, and common typos.
+- **Verification:** `py_compile`, `node --check`, `test_system.py` (11/11 PASS), `test_accuracy.py` (PASS, updated dynamic `row_num >= 2` assertion for DEC 26).
+
 ## 2026-12-17 — Fuzzy Mail Cheque, PAN Guard, Dynamic Switch-PDF & Crash-Safe Session Restore
 - **Cheque Detection (`core/mail_parser.py`, `core/cheque_detector.py`, `routes/case_routes.py`, `static/js/api.js`):** Added fuzzy cheque keyword matching (`cheq`, `chq`, `chque`, `cheuqe`, `by check`) to force `payment_mode = "CHEQUE"`, stopped blindly returning `img_files[0]` (PAN card) as the cheque image, added PAN/Aadhaar OCR rejection + non-KYC image priority, kept background OCR running even after mail signal, and synced cheque state cleanly to live cards even while focused.
 - **Dynamic Switch PDF (`routes/case_routes.py`, `static/js/card_renderer.js`, `static/js/api.js`):** Updated `_switch_record_to_pdf` to swap `other_documents`, refresh `portal_mapping`, re-run Layer 1 cheque detection, save session state, and reload Pro PDF viewer + metrics on switch.
@@ -48,6 +55,4 @@
 - **Health & Travel Setup (`static/js/api.js`, `static/js/portal_setup.js`):** Fixed 1-member auto-switch to `Individual`/`Family Individual`, preserved existing dropdowns when toggling Floater↔Individual, filtered invalid `Floater` travel buckets, and upgraded `PORTAL SETUP` to modern dark searchable comboboxes.
 - **Client Master Save (`extension/mineinsu_content.js`):** Allowed `N/A` / `NOT APPLICABLE` / blank Mobile & Email without blocking save.
 
-## 2026-12-11 — Full Modular Refactor, Pro Settings Persistence & Workflow Polish
-- **Modular Structure:** Refactored monolithic `app.py` & frontend into `routes/`, `core/`, `core/insurers/`, `static/css/`, `static/js/`, `extension/shared/`, `extension/gmail/` — verified **0 differences across 180 cached PDFs** (`backups/v4_beta_2026-12-11.tar.gz`).
 - **Business & UI Fixes:** Restored TP `IDV = ""` in Excel (while `mineinsu.com` gets `0`), forced `Two Wheeler` product mapping for all 2W policies, set Package blank NCB to `"0"`, persisted 3-tab Settings across restarts, fixed global rupee tolerance in `mineinsu_content.js`, added `Open Mail` account index & blank separator rows between Excel sessions.

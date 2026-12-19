@@ -63,7 +63,8 @@ def ocr_available():
 
 
 _MAIL_CHEQUE_RE = re.compile(
-    r"(?:\b(?:cheq(?:ue|u|e|a)?|chq(?:ue)?|chque|cheuqe|cheaque|chaque)\b|"
+    r"(?:\b(?:cheq(?:ue|u|e|a)?|chq(?:ue|no)?|chque|cheuqe|cheaque|chaque)\b|"
+    r"(?:^|[=\-/\s])chq(?:\d|\b|no)|"
     r"(?:=|\-|by\s+|via\s+|mode\s*[:=]\s*)\bcheck\b|"
     r"\bcheck\s*(?:no\.?|#|date|amt|amount|payment|copy|attach))",
     re.I,

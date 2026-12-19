@@ -678,21 +678,25 @@ def save_unique_id():
 def get_reply_info():
     thread_id = request.args.get("thread_id", "").strip()
     subject = request.args.get("subject", "").strip()
-    sid, rec = (None, None)
+    sid, recs = (None, [])
     if thread_id or subject:
         # Strict email match: NEVER return another email's Unique ID!
-        sid, rec = session_manager.find_record(thread_id=thread_id, subject=subject)
+        sid, recs = session_manager.find_records_by_thread(thread_id=thread_id, subject=subject)
     else:
-        sid, rec = session_manager.get_active_record()
-    if not rec:
+        sid, single_rec = session_manager.get_active_record()
+        recs = [single_rec] if single_rec else []
+    if not recs:
         return jsonify({"ok": False, "error": "This email's case was not found in Extractor yet."}), 404
+    rec = recs[0]
     uid = str(rec.get("unique_id") or "").strip()
     val = rec.get("validation") or {}
-    reply_text = session_manager.build_uid_reply_text(rec) or uid
+    reply_text = session_manager.build_thread_reply_text(recs) or uid
     eff_missing = session_manager.get_effective_missing_query(rec)
     return jsonify({
         "ok": True,
         "file_id": rec.get("file_id", ""),
+        "file_ids": [r.get("file_id", "") for r in recs],
+        "records_count": len(recs),
         "case_seq": rec.get("case_seq", 1),
         "unique_id": uid,
         "reply_text": reply_text,
@@ -987,6 +991,78 @@ def ingest_downloaded_attachment():
         session_manager.pending_mails = kept_pending
 
     resolved_folder = folder or os.path.basename(target_dir)
+
+    # Dynamic Multi-Entry Travel support ('2 ENTRY', '3 ENTRY', '5 ENTRY', '7 ENTRY' + TRAVEL/TARVEL):
+    # Register each policy PDF individually under the SAME Gmail thread instead of collapsing into 1 card.
+    entry_hint = int(mail_parsed.get("entry_count_hint") or 0)
+    if mail_parsed.get("cover_hint") == "TRAVEL" and entry_hint >= 2 and len(candidate_pdfs) >= 2:
+        policy_cands = [c for c in candidate_pdfs if int(c.get("score") or 0) > 0]
+        if len(policy_cands) < 2:
+            policy_cands = list(candidate_pdfs)
+        policy_cands = policy_cands[:entry_hint]
+
+        registered_recs = []
+        existing_by_fn = {
+            (r.get("attachment_folder"), os.path.basename(str(r.get("filename") or ""))): r
+            for r in session["files"].values()
+            if r.get("attachment_folder") == resolved_folder
+        }
+        for idx_c, cand in enumerate(policy_cands):
+            c_name = os.path.basename(str(cand.get("filename") or ""))
+            c_path = os.path.join(target_dir, c_name)
+            if not c_name or not os.path.isfile(c_path):
+                continue
+            key = (resolved_folder, c_name)
+            if key in existing_by_fn:
+                registered_recs.append(existing_by_fn[key])
+                continue
+            c_seq = (matched_seq if (idx_c == 0 and matched_seq) else None)
+            c_others = [d for d in other_documents if d != c_name]
+            c_rec = _register_extracted_pdf(
+                sid,
+                c_path,
+                c_name,
+                extra_meta={
+                    "source_zip": source_zip_name,
+                    "case_dir": target_dir,
+                    "attachment_folder": resolved_folder,
+                    "other_documents": c_others,
+                    "candidate_pdfs": candidate_pdfs,
+                },
+                case_seq=c_seq,
+                in_place=True,
+            )
+            if subject or mail_body:
+                upd = session_manager.apply_mail_context(
+                    sid,
+                    c_rec["file_id"],
+                    subject,
+                    mail_date=mail_date,
+                    thread_id=thread_id,
+                    attachment_folder=resolved_folder,
+                    mail_body=mail_body,
+                    mail_message_count=body.get("mail_message_count", 1),
+                )
+                if upd:
+                    c_rec = upd
+            registered_recs.append(c_rec)
+
+        if registered_recs:
+            primary_rec = registered_recs[0]
+            session_manager.save_session(sid)
+            return jsonify({
+                "ok": True,
+                "session_id": sid,
+                "file_id": primary_rec["file_id"],
+                "active_file_id": session_manager.active_file_id or primary_rec["file_id"],
+                "selected_pdf": primary_rec.get("filename", ""),
+                "other_documents": primary_rec.get("other_documents", []),
+                "candidate_pdfs": candidate_pdfs,
+                "multi_entry_count": len(registered_recs),
+                "file_ids": [r["file_id"] for r in registered_recs],
+                "record": primary_rec,
+                "errors": errors,
+            })
 
     # Deduplicate BEFORE registering a new card (prevents 2 PDFs turning into 4 when Chrome/Gmail triggers 2 downloads!)
     existing_rec = session_manager.find_existing_ingest(

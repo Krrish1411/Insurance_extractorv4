@@ -304,6 +304,21 @@
     );
   }
 
+  function getRealComposeText(box) {
+    if (!box) return "";
+    const ghostPatterns = [
+      /press\s*\/\s*for\s*help\s*me\s*write/gi,
+      /help\s*me\s*write/gi,
+    ];
+    const clone = box.cloneNode(true);
+    clone.querySelectorAll('[data-placeholder], [aria-hidden="true"], [role="presentation"], .bAu').forEach((el) => el.remove());
+    let txt = (clone.innerText || clone.textContent || "").replace(/\u200b/g, "").trim();
+    for (const pat of ghostPatterns) {
+      txt = txt.replace(pat, "").trim();
+    }
+    return txt;
+  }
+
   function openReplyAndPaste(textToPaste, okLabel, { autoSend = false, onSent = null } = {}) {
     try {
       navigator.clipboard.writeText(textToPaste);
@@ -316,9 +331,22 @@
       const box = bodies[bodies.length - 1];
       if (!box) return null;
       box.focus();
-      const existing = (box.innerText || "").trim();
+      const existing = getRealComposeText(box);
       if (!existing) {
-        box.innerText = textToPaste;
+        let inserted = false;
+        try {
+          const sel = window.getSelection();
+          if (sel) {
+            const range = document.createRange();
+            range.selectNodeContents(box);
+            sel.removeAllRanges();
+            sel.addRange(range);
+            inserted = document.execCommand("insertText", false, textToPaste);
+          }
+        } catch {}
+        if (!inserted) {
+          box.innerText = textToPaste;
+        }
       } else if (!existing.includes(textToPaste)) {
         box.innerText = `${textToPaste}\n${existing}`;
       }
@@ -426,14 +454,22 @@
           }
 
           const autoUid = Boolean(cfg?.autoSendUidReply);
+          const allFileIds = Array.isArray(resp.data?.file_ids) && resp.data.file_ids.length
+            ? resp.data.file_ids
+            : (resp.data?.file_id ? [resp.data.file_id] : []);
+          const markAllReplied = () => {
+            allFileIds.forEach((fid) => {
+              if (fid) markUidReplied(fid, resp.data?.unique_id || replyText);
+            });
+          };
           openReplyAndPaste(replyText, replyText, {
             autoSend: autoUid,
             onSent: (ok) => {
-              if (ok && resp.data?.file_id) markUidReplied(resp.data.file_id, replyText);
+              if (ok) markAllReplied();
             }
           });
-          if (!autoUid && resp.data?.file_id) {
-            markUidReplied(resp.data.file_id, replyText);
+          if (!autoUid) {
+            markAllReplied();
           }
         }
       );
@@ -628,9 +664,26 @@
       const st = await chrome.storage.local.get({ repliedUidKeys: {} }).catch(() => ({ repliedUidKeys: {} }));
       const repliedMap = st.repliedUidKeys || {};
 
+      // Group pending records that share the same Gmail thread (e.g. N-ENTRY Travel)
+      const groups = [];
+      const groupMap = new Map();
       for (const item of pending) {
         const uid = String(item.unique_id || "").trim();
         if (!uid) continue;
+        const tid = String(item.mail_thread_id || "").trim();
+        const subjKey = normSubj(item.mail_subject || "");
+        const gKey = tid ? `tid:${tid}` : (subjKey ? `subj:${subjKey}` : `fid:${item.file_id}`);
+        if (!groupMap.has(gKey)) {
+          const g = { key: gKey, lead: item, items: [] };
+          groupMap.set(gKey, g);
+          groups.push(g);
+        }
+        groupMap.get(gKey).items.push(item);
+      }
+
+      for (const group of groups) {
+        const item = group.lead;
+        const allUids = group.items.map((it) => String(it.unique_id || "").trim()).filter(Boolean);
 
         if (!isMatchingThreadOpen(item)) {
           let navOk = navigateToEmailItem(item);
@@ -644,7 +697,7 @@
             navOk = navigateToEmailItem(item);
           }
           if (!navOk) {
-            skipped++;
+            skipped += group.items.length;
             continue;
           }
           for (let i = 0; i < 22; i++) {
@@ -654,17 +707,35 @@
         }
 
         if (!isMatchingThreadOpen(item)) {
-          skipped++;
+          skipped += group.items.length;
           continue;
         }
 
         await new Promise((r) => setTimeout(r, 350));
-        if (isUidAlreadyInOpenThread(uid)) {
-          repliedMap[`${item.file_id}::${uid}`] = Date.now();
+        if (allUids.length > 0 && allUids.every((u) => isUidAlreadyInOpenThread(u))) {
+          for (const it of group.items) {
+            repliedMap[`${it.file_id}::${String(it.unique_id || "").trim()}`] = Date.now();
+          }
           await chrome.storage.local.set({ repliedUidKeys: repliedMap }).catch(() => {});
-          skipped++;
+          skipped += group.items.length;
           continue;
         }
+
+        let replyBody = "";
+        let okLabel = "";
+        if (group.items.length > 1) {
+          const lines = group.items.map((it) => {
+            const cname = String(it.client_name || "").trim() || `#${it.case_seq || ""}`;
+            return `${cname} = ${String(it.unique_id || "").trim()}`;
+          });
+          replyBody = lines.join("\n");
+          okLabel = `${group.items.length} IDs (${allUids.join(", ")})`;
+        } else {
+          const uid = allUids[0];
+          replyBody = String(item.reply_text || uid).trim();
+          okLabel = `#${item.case_seq || ""} ID ${uid}`;
+        }
+
         const wasSent = await new Promise((resolve) => {
           let settled = false;
           const timer = setTimeout(() => {
@@ -673,8 +744,7 @@
               resolve(false);
             }
           }, 4500);
-          const replyBody = String(item.reply_text || uid).trim();
-          openReplyAndPaste(replyBody, `#${item.case_seq || ""} ID ${uid}`, {
+          openReplyAndPaste(replyBody, okLabel, {
             autoSend: true,
             onSent: (ok) => {
               if (!settled) {
@@ -687,12 +757,14 @@
         });
 
         if (wasSent) {
-          sent++;
-          repliedMap[`${item.file_id}::${uid}`] = Date.now();
+          sent += group.items.length;
+          for (const it of group.items) {
+            repliedMap[`${it.file_id}::${String(it.unique_id || "").trim()}`] = Date.now();
+          }
           await chrome.storage.local.set({ repliedUidKeys: repliedMap }).catch(() => {});
           await new Promise((r) => setTimeout(r, 1500));
         } else {
-          skipped++;
+          skipped += group.items.length;
         }
       }
 

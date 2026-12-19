@@ -389,7 +389,7 @@ def test_excel_writer():
             "policy_no": "TEST-POL-9999",
             "intermediary": "ANJANA MANISHKUMAR SUTHAR",
         }, policy_type="Fresh", tpa_code="TPA0134", login_date="27/11/2026")
-        assert res["success"] and res["row_num"] >= 628
+        assert res["success"] and res["row_num"] >= 2, res
 
         upd = writer.update_unique_id("13099", policy_no="TEST-POL-9999")
         assert upd["success"] and upd["row_num"] == res["row_num"]

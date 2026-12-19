@@ -90,21 +90,33 @@ def parse_mail_subject(subject, mail_date="", mail_body=""):
         "insurer_hint": "",
         "existing_unique_id": "",
         "payment_mode_hint": "",
+        "entry_count_hint": 0,
     }
     if not raw and not body_raw:
         return result
 
     # Detect explicit Add-On remark in subject or body
     combined_for_remark = f"{raw}\n{body_raw}"
-    # Fuzzy cheque detection in subject/body (handles typos like cheq, chq, chque, cheqe, cheuqe, cheaque, by check)
+    # Fuzzy cheque detection in subject/body (handles chq, =CHQ=, chqno, cheq, cheque, chque, cheuqe, cheaque, by check)
     if re.search(
-        r"(?:\b(?:cheq(?:ue|u|e|a)?|chq(?:ue)?|chque|cheuqe|cheaque|chaque)\b|"
+        r"(?:\b(?:cheq(?:ue|u|e|a)?|chq(?:ue|no)?|chque|cheuqe|cheaque|chaque)\b|"
+        r"(?:^|[=\-/\s])chq(?:\d|\b|no)|"
         r"(?:=|\-|by\s+|via\s+|mode\s*[:=]\s*)\bcheck\b|"
         r"\bcheck\s*(?:no\.?|#|date|amt|amount|payment|copy|attach))",
         combined_for_remark,
         re.I,
     ):
         result["payment_mode_hint"] = "CHEQUE"
+    # Detect Travel typo ('TARVEL') & dynamic multi-entry count ('2 ENTRY', '3 ENTRY', '5 ENTRY', '7 ENTRIES', etc.)
+    if re.search(r"\b(?:TRAVEL|TARVEL|TRAVL|TRVEL)\b", combined_for_remark, re.I):
+        result["cover_hint"] = "TRAVEL"
+    m_entry_cnt = re.search(
+        r"\b(\d{1,2})\s*(?:ENTR(?:Y|IES)|POLIC(?:Y|IES)|PAX|MEMBERS?|NOS?)\b",
+        combined_for_remark,
+        re.I,
+    )
+    if m_entry_cnt and int(m_entry_cnt.group(1)) >= 2:
+        result["entry_count_hint"] = int(m_entry_cnt.group(1))
     working = raw
 
     # Strip trailing reply Unique ID like " - 13035" if present at end

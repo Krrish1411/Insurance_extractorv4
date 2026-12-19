@@ -1,6 +1,6 @@
 # Project State & Roadmap — Insurance Extractor Beta v4 Pro
 
-> **Last Verified:** 2026-12-17
+> **Last Verified:** 2026-12-19
 > **Live Port:** `http://localhost:5052`
 > **Test Status:** `test_system.py` (11/11 PASS) & `test_accuracy.py` (12/12 PASS)
 > **GitHub Backup:** Private repo `https://github.com/Krrish1411/Insurance_extractor-.git` (`main` branch, clean code + extension only)
@@ -19,6 +19,7 @@
 - ✅ Full-screen 4-section grouped Workstation UI & polished Extension popup/dock (backup: `backups/before_UI_changes.tar.gz` + Git tag `before-UI-changes`).
 - ✅ Classic/Pro layout split restored (old compact flat grid in **Classic**, 4-section grouped workspace in **Pro**) + live CO badge / Extraction Health sync + `SA TP` `IDV=0` & `TP == Net` validation fixes.
 - ✅ Fuzzy mail cheque detection, PAN-card cheque false-positive guard, dynamic `switch-pdf` promotion, and SQLite WAL crash/browser-close auto-save & restore (`INS_TEST_MODE=1` isolated for tests).
+- ✅ **Phase 1 Plan Complete:** `DEC 26 SHEET (1).xlsx` merged cleanly (`core/agent_db.py` header-name detection for `SUB SM`, **215 unique TPA codes**), dynamic `N ENTRY` Travel extraction + grouped `<Client Name> = <Unique ID>` reply, Gmail `"Press / for Help me write"` placeholder strip (`getRealComposeText`), and `chq`/`=CHQ=`/`chqno` matching.
 - ✅ Clean code + extension backed up to private GitHub repo.
 - ⏳ **Pending Real PDFs:** Update insurer regexes in `extract_policy_v2.py` & `core/insurers/` once the user provides actual post-Dec 15, 2026 PDFs from **Tata AIG** (new 4-section layout + CIS pages), **Bajaj General** (`Section 4` left / `1-3` right), and **Go Digit**.
 

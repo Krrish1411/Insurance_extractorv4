@@ -41,8 +41,73 @@ class AgentDatabase:
         }
         self.load()
 
+    def _read_agents_from_sheet(self, sheet):
+        """Read AGENT DETAILS rows using header-name detection (handles NOV 26 and DEC 26 SUB SM shift)."""
+        headers = {}
+        for c in range(1, min(sheet.max_column, 12) + 1):
+            h = str(sheet.cell(1, c).value or "").strip().lower()
+            h = re.sub(r"\s+", " ", h)
+            if h:
+                headers[h] = c
+
+        def _col(*names, default=None):
+            for n in names:
+                if n in headers:
+                    return headers[n]
+            for h, idx in headers.items():
+                if any(n in h for n in names):
+                    return idx
+            return default
+
+        c_name = _col("agent name", default=2)
+        c_code = _col("agent code", default=3)
+        c_sm = _col("sm name", default=4)
+        c_sub_sm = _col("sub sm", default=None)
+        c_phone = _col("contact number", "phone", "mobile", default=6 if c_sub_sm else 5)
+        c_email = _col("mail id", "email", "mail", default=7 if c_sub_sm else 6)
+
+        parsed = {}
+        for r in range(2, sheet.max_row + 1):
+            code = sheet.cell(r, c_code).value if c_code else None
+            if not code:
+                continue
+            clean_code = str(code).strip().upper()
+            name = str(sheet.cell(r, c_name).value or "").strip() if c_name else ""
+            sm = str(sheet.cell(r, c_sm).value or "").strip() if c_sm else ""
+            sub_sm = str(sheet.cell(r, c_sub_sm).value or "").strip() if c_sub_sm else ""
+            phone_raw = sheet.cell(r, c_phone).value if c_phone else None
+            phone = str(phone_raw).strip() if phone_raw is not None else ""
+            if phone.endswith(".0"):
+                phone = phone[:-2]
+            email_raw = sheet.cell(r, c_email).value if c_email else None
+            email = re.sub(r"\s+", "", str(email_raw)) if email_raw is not None else ""
+
+            rec = {
+                "code": clean_code,
+                "name": name,
+                "sm": sm,
+                "sub_sm": sub_sm,
+                "phone": phone,
+                "email": email,
+            }
+            if clean_code in parsed:
+                prev = parsed[clean_code]
+                if len(rec["name"]) > len(prev["name"]):
+                    prev["name"] = rec["name"]
+                if not prev["phone"] and rec["phone"]:
+                    prev["phone"] = rec["phone"]
+                if not prev["email"] and rec["email"]:
+                    prev["email"] = rec["email"]
+                if not prev["sm"] and rec["sm"]:
+                    prev["sm"] = rec["sm"]
+                if not prev["sub_sm"] and rec["sub_sm"]:
+                    prev["sub_sm"] = rec["sub_sm"]
+            else:
+                parsed[clean_code] = rec
+        return parsed
+
     def load(self, excel_path=None):
-        """Load agent records and reference dropdowns from the Excel workbook."""
+        """Load agent records (newest sheet priority + older data/*.xlsx fallback) and reference dropdowns."""
         if excel_path:
             self.excel_path = excel_path
         if not self.excel_path or not os.path.exists(self.excel_path):
@@ -54,32 +119,36 @@ class AgentDatabase:
             self.agents = {}
 
             if "AGENT DETAILS" in wb.sheetnames:
-                sheet = wb["AGENT DETAILS"]
-                for r in range(2, sheet.max_row + 1):
-                    code = sheet.cell(r, 3).value
-                    if not code:
-                        continue
-                    clean_code = str(code).strip().upper()
-                    name = str(sheet.cell(r, 2).value or "").strip()
-                    sm = str(sheet.cell(r, 4).value or "").strip()
-                    phone_raw = sheet.cell(r, 5).value
-                    phone = str(phone_raw).strip() if phone_raw is not None else ""
-                    if phone.endswith(".0"):
-                        phone = phone[:-2]
-
-                    email_raw = sheet.cell(r, 6).value
-                    email = str(email_raw).strip() if email_raw is not None else ""
-
-                    self.agents[clean_code] = {
-                        "code": clean_code,
-                        "name": name,
-                        "sm": sm,
-                        "phone": phone,
-                        "email": email,
-                    }
+                self.agents = self._read_agents_from_sheet(wb["AGENT DETAILS"])
 
             if "Other" in wb.sheetnames:
                 self._load_other_lists(wb["Other"])
+            wb.close()
+
+            # Merge any older TPA codes from sibling non-AUTO workbooks in data/ as fallback
+            if not excel_path:
+                data_dir = os.path.dirname(os.path.abspath(self.excel_path))
+                if os.path.isdir(data_dir):
+                    siblings = [
+                        p for p in glob.glob(os.path.join(data_dir, "*.xlsx"))
+                        if os.path.abspath(p) != os.path.abspath(self.excel_path)
+                        and not os.path.basename(p).startswith(("~$", "AUTO_"))
+                    ]
+                    siblings.sort(key=lambda p: os.path.getmtime(p), reverse=True)
+                    for sib in siblings:
+                        try:
+                            swb = openpyxl.load_workbook(sib, data_only=True, read_only=True)
+                            if "AGENT DETAILS" in swb.sheetnames:
+                                # read_only worksheet lacks random cell() speed; use standard load only when needed
+                                swb.close()
+                                swb = openpyxl.load_workbook(sib, data_only=True)
+                                older = self._read_agents_from_sheet(swb["AGENT DETAILS"])
+                                for k, v in older.items():
+                                    if k not in self.agents:
+                                        self.agents[k] = v
+                            swb.close()
+                        except Exception:
+                            pass
 
             print(
                 f"[AgentDB] Loaded {len(self.agents)} agents from {os.path.basename(self.excel_path)}"
