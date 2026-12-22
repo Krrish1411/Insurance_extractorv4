@@ -14,6 +14,10 @@ import openpyxl
 
 from agent_db import resolve_default_excel_path
 from extract_policy_v2 import build_mis_row
+try:
+    from core.error_logger import log_error
+except ImportError:
+    from error_logger import log_error
 
 
 NUMERIC_COLS = {
@@ -302,26 +306,27 @@ class AutomatedExcelWriter:
         Append a verified case row (or update an existing row matched by Policy No)
         in the Automated Excel workbook. Returns dict with row_num and target_path.
         """
-        target_path = self.resolve_target_path(session_id=session_id)
-        self.ensure_workbook(target_path)
-        self._backup_target(target_path)
+        with self._file_lock:
+            target_path = self.resolve_target_path(session_id=session_id)
+            self.ensure_workbook(target_path)
+            self._backup_target(target_path)
 
-        wb = openpyxl.load_workbook(target_path)
-        ws = wb["MIS"]
-        need_gap = self._should_add_session_gap(target_path, session_id)
-        row_idx, is_update = self._write_case_to_ws(
-            ws, fields, policy_type=policy_type, tpa_code=tpa_code, unique_id=unique_id, login_date=login_date,
-            add_session_gap=need_gap,
-        )
-        self._atomic_save(wb, target_path)
-        self._mark_session_written(target_path, session_id)
-        return {
-            "success": True,
-            "row_num": row_idx,
-            "updated": is_update,
-            "target_path": target_path,
-            "filename": os.path.basename(target_path),
-        }
+            wb = openpyxl.load_workbook(target_path)
+            ws = wb["MIS"]
+            need_gap = self._should_add_session_gap(target_path, session_id)
+            row_idx, is_update = self._write_case_to_ws(
+                ws, fields, policy_type=policy_type, tpa_code=tpa_code, unique_id=unique_id, login_date=login_date,
+                add_session_gap=need_gap,
+            )
+            self._atomic_save(wb, target_path)
+            self._mark_session_written(target_path, session_id)
+            return {
+                "success": True,
+                "row_num": row_idx,
+                "updated": is_update,
+                "target_path": target_path,
+                "filename": os.path.basename(target_path),
+            }
 
     def sync_cases(self, records, session_id=None):
         """Batch-sync a list of policy records into the active target workbook in 1 atomic save."""
@@ -337,76 +342,79 @@ class AutomatedExcelWriter:
                 "filename": os.path.basename(target_path),
             }
 
-        target_path = self.resolve_target_path(session_id=session_id)
-        self.ensure_workbook(target_path)
-        self._backup_target(target_path)
+        with self._file_lock:
+            target_path = self.resolve_target_path(session_id=session_id)
+            self.ensure_workbook(target_path)
+            self._backup_target(target_path)
 
-        wb = openpyxl.load_workbook(target_path)
-        ws = wb["MIS"]
+            wb = openpyxl.load_workbook(target_path)
+            ws = wb["MIS"]
 
-        updated_count = 0
-        inserted_count = 0
-        rows_map = {}
-        need_gap = self._should_add_session_gap(target_path, session_id)
+            updated_count = 0
+            inserted_count = 0
+            rows_map = {}
+            need_gap = self._should_add_session_gap(target_path, session_id)
 
-        for rec in records:
-            fields = rec.get("fields") or {}
-            row_idx, is_update = self._write_case_to_ws(
-                ws,
-                fields,
-                policy_type=rec.get("policy_type", "Fresh"),
-                tpa_code=rec.get("tpa_code", ""),
-                unique_id=rec.get("unique_id", ""),
-                login_date=rec.get("mail_date", ""),
-                add_session_gap=need_gap,
-            )
-            if not is_update:
-                need_gap = False
-            rec["excel_row_num"] = row_idx
-            rows_map[rec.get("file_id", "")] = row_idx
-            if is_update:
-                updated_count += 1
-            else:
-                inserted_count += 1
+            for rec in records:
+                fields = rec.get("fields") or {}
+                row_idx, is_update = self._write_case_to_ws(
+                    ws,
+                    fields,
+                    policy_type=rec.get("policy_type", "Fresh"),
+                    tpa_code=rec.get("tpa_code", ""),
+                    unique_id=rec.get("unique_id", ""),
+                    login_date=rec.get("mail_date", ""),
+                    add_session_gap=need_gap,
+                )
+                if not is_update:
+                    need_gap = False
+                rec["excel_row_num"] = row_idx
+                rows_map[rec.get("file_id", "")] = row_idx
+                if is_update:
+                    updated_count += 1
+                else:
+                    inserted_count += 1
 
-        self._atomic_save(wb, target_path)
-        self._mark_session_written(target_path, session_id)
-        return {
-            "success": True,
-            "updated_count": updated_count,
-            "inserted_count": inserted_count,
-            "total_synced": len(records),
-            "rows": rows_map,
-            "target_path": target_path,
-            "filename": os.path.basename(target_path),
-        }
+            self._atomic_save(wb, target_path)
+            self._mark_session_written(target_path, session_id)
+            return {
+                "success": True,
+                "updated_count": updated_count,
+                "inserted_count": inserted_count,
+                "total_synced": len(records),
+                "rows": rows_map,
+                "target_path": target_path,
+                "filename": os.path.basename(target_path),
+            }
 
     def update_unique_id(self, unique_id, policy_no="", row_num=None, session_id=None):
         """Update Col B (UNIQUE ID) for an existing row matched by row_num or policy_no."""
         if not unique_id:
             return {"success": False, "error": "Empty unique_id"}
-        target_path = self.resolve_target_path(session_id=session_id)
-        self.ensure_workbook(target_path)
-        self._backup_target(target_path)
+        with self._file_lock:
+            target_path = self.resolve_target_path(session_id=session_id)
+            self.ensure_workbook(target_path)
+            self._backup_target(target_path)
 
-        wb = openpyxl.load_workbook(target_path)
-        ws = wb["MIS"]
+            wb = openpyxl.load_workbook(target_path)
+            ws = wb["MIS"]
 
-        target_row = row_num if row_num and row_num >= 2 else self._find_row_by_policy(ws, policy_no)
-        if not target_row:
-            return {"success": False, "error": f"Policy '{policy_no}' not found in Automated Excel yet."}
+            target_row = row_num if row_num and row_num >= 2 else self._find_row_by_policy(ws, policy_no)
+            if not target_row:
+                return {"success": False, "error": f"Policy '{policy_no}' not found in Automated Excel yet."}
 
-        ws.cell(target_row, 2).value = _to_excel_val(2, unique_id)
-        self._atomic_save(wb, target_path)
-        return {"success": True, "row_num": target_row, "unique_id": unique_id, "filename": os.path.basename(target_path)}
+            ws.cell(target_row, 2).value = _to_excel_val(2, unique_id)
+            self._atomic_save(wb, target_path)
+            return {"success": True, "row_num": target_row, "unique_id": unique_id, "filename": os.path.basename(target_path)}
 
     @staticmethod
     def _atomic_save(wb, target_path):
-        tmp_path = f"{target_path}.tmp.xlsx"
+        tmp_path = f"{target_path}.{os.getpid()}.{threading.get_ident()}.tmp.xlsx"
         try:
             wb.save(tmp_path)
             os.replace(tmp_path, target_path)
-        except Exception:
+        except Exception as exc:
+            log_error("excel_writer._atomic_save", exc, detail=os.path.basename(target_path))
             if os.path.exists(tmp_path):
                 try:
                     os.remove(tmp_path)

@@ -2,6 +2,13 @@
 
 *(Keep only the latest 10 entries; newest at top.)*
 
+## 2026-12-22 — Surgical Non-Rule Fixes, Day-End Verifier UI & `dec15_plus` Benchmark
+- **Excel Lock & Atomic Save (`core/excel_writer.py`):** Wrapped `append_or_update_case()`, `sync_cases()`, and `update_unique_id()` in `with self._file_lock:`, switched `_atomic_save()` to PID+TID unique temp filenames, and wired `log_error()`.
+- **GST Multiplier & Error Logger (`extract_policy_v2.py`, `core/session_manager.py`):** Wired `_detect_gst_multiplier(text)` into `reconcile_premiums()` fallbacks (preserving Health & Zuno/Liberty guards) and wired `log_error()` into operational error handlers.
+- **3-Way Day-End Verifier UI (`core/day_end_verifier.py`, `routes/excel_routes.py`, `templates/index.html`, `static/js/modals.js`, `extension/gmail/audit.js`):** Added 2-row banner skipping in `parse_html_xls()`, Unique ID-first join (excluding `Policy Type` from Policy No), Total/Net/OD/TP/Expiry Date diffs, `POST /api/day-end-verify` & `/api/day-end/gmail-audit`, Workstation modal, and Gmail `"Send Missing UIDs to Workstation"` button.
+- **Dec 15+ Benchmark Runner (`core/benchmark_engine.py`, `routes/benchmark_routes.py`, `extension/mineinsu_content.js`):** Added `load_dec15_benchmark_queue()`, `find_ground_truth_by_uid()`, `mode="dec15_plus"`, and the `Phase 4: Dec 15+ New IRDAI Format (140 Rows)` dropdown option.
+- **Verification:** `ALL_SYNTAX_OK`, `SURGICAL_UNIT_CHECKS_ALL_PASS`, `test_system.py` (11/11 PASS), `test_accuracy.py` (12/12 PASS), **`CACHED_PDFS_CHECKED=122 | DIFF_COUNT=0` (`ZERO_DIFF_GATE_PASSED`)**.
+
 ## 2026-12-19 (6) — Fix `msg with ID` & Accepted `CO` in Batch + Multi-Entry Replies
 - **Batch IDs Reply Fix (`extension/gmail_content.js`):** Ensured `startBatchSendUniqueIds()` appends `uid_extra_msg` and accepted `CO = <actual>` for both single and grouped multi-entry (`N ENTRY` Travel) threads, matching single `Insert Unique ID`.
 

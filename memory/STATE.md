@@ -1,6 +1,6 @@
 # Project State & Roadmap — Insurance Extractor Beta v4 Pro
 
-> **Last Verified:** 2026-12-19
+> **Last Verified:** 2026-12-22
 > **Live Port:** `http://localhost:5052`
 > **Test Status:** `test_system.py` (11/11 PASS) & `test_accuracy.py` (12/12 PASS)
 > **GitHub Backup:** Private repo `https://github.com/Krrish1411/Insurance_extractor-.git` (`main` branch, clean code + extension only)
@@ -24,6 +24,7 @@
 - ✅ **Phase 3 Cleanup Complete:** Removed unused `templates/studio.html` + `/studio` route + `✨ Studio` link; updated stale `:5051` refs to `:5052`.
 - ✅ **Phase 4 Foundation Complete:** Added `core/day_end_verifier.py` (stdlib HTML `.xls` parser + 5-bucket reconciliation).
 - ✅ **Phase 5 Queue Ready:** Generated `data/dec15_benchmark_queue.json` (**140 Dec 15+ items**, skipped Row 391 `6207059428`). Ready to download real post-Dec 15 PDFs for dual-format parser updates.
+- ✅ **Surgical Non-Rule Pass Complete:** Wired `_file_lock` + PID/TID atomic save, `_detect_gst_multiplier()`, `log_error()`, hardened 3-Way Day-End Verifier UI (`/api/day-end-verify`), and `dec15_plus` Benchmark mode (**122/122 cached PDFs, `DIFF_COUNT=0`**).
 - ✅ Clean code + extension backed up to private GitHub repo.
 - ⏳ **Pending Real PDFs:** Update insurer regexes in `extract_policy_v2.py` & `core/insurers/` once the user provides actual post-Dec 15, 2026 PDFs from **Tata AIG** (new 4-section layout + CIS pages), **Bajaj General** (`Section 4` left / `1-3` right), and **Go Digit**.
 

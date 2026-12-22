@@ -75,6 +75,10 @@
         ⚙️ Settings
       </button>
 
+      <button class="btn btn-secondary btn-sm" id="btn-day-end-verify" onclick="openDayEndModal()" style="border-color:rgba(16,185,129,0.45); color:#6ee7b7;" title="3-Way Day-End Reconciliation (Excel vs MineInsu PutUpRegister.xls vs Gmail Audit)">
+        ✅ Day-End Verify
+      </button>
+
       <button class="btn btn-danger-outline btn-sm" id="sticky-clear-all" onclick="confirmClearAll()" style="display:none;" title="Save to Excel (optional) & Close Session">
         🔚 End Session
       </button>
@@ -348,6 +352,33 @@
         <button class="btn btn-secondary btn-sm" onclick="clearBenchmarkFailures()">🧹 Clear Failure Log</button>
       </div>
       <button class="btn btn-secondary btn-sm" onclick="closeBenchmarkModal()">Close</button>
+    </div>
+  </div>
+</div>
+
+<!-- Day-End 3-Way Verifier Modal -->
+<div class="modal-overlay" id="day-end-modal" onclick="if(event.target===this) closeDayEndModal()">
+  <div class="modal-card" style="max-width:860px; width:95%;">
+    <div class="modal-title" style="justify-content:space-between;">
+      <span>✅ 3-Way Day-End Verifier (Excel ↔ MineInsu ↔ Gmail)</span>
+      <button class="btn btn-secondary btn-sm" onclick="closeDayEndModal()">✕</button>
+    </div>
+    <div style="display:flex; flex-wrap:wrap; gap:10px; align-items:flex-end; margin-bottom:12px;">
+      <label style="flex:1; min-width:240px; font-size:0.78rem; color:var(--text-muted);">
+        MineInsu <code>PutUpRegister.xls</code> export
+        <input type="file" id="day-end-file-input" accept=".xls,.html,.htm" style="display:block; width:100%; margin-top:4px; padding:6px; background:#0f172a; border:1px solid #334155; border-radius:6px; color:#f8fafc;" />
+      </label>
+      <label style="width:170px; font-size:0.78rem; color:var(--text-muted);">
+        Inward Date (optional)
+        <input type="text" id="day-end-date-filter" placeholder="DD/MM/YYYY" style="display:block; width:100%; margin-top:4px; padding:6px; background:#0f172a; border:1px solid #334155; border-radius:6px; color:#f8fafc;" />
+      </label>
+      <button class="btn btn-primary btn-sm" id="btn-run-day-end" onclick="runDayEndVerify()">Run 3-Way Check</button>
+    </div>
+    <div id="day-end-modal-body" style="max-height:58vh; overflow-y:auto; font-size:0.82rem; color:var(--text);">
+      Select your exported <code>PutUpRegister.xls</code> and click <strong>Run 3-Way Check</strong>.
+    </div>
+    <div class="modal-actions" style="justify-content:flex-end;">
+      <button class="btn btn-secondary btn-sm" onclick="closeDayEndModal()">Close</button>
     </div>
   </div>
 </div>

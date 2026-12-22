@@ -15,6 +15,11 @@ from pdf_geometry import (
     extract_table_cells,
 )
 from comm_rules import compute_comm_pre
+try:
+    from core.error_logger import log_error
+except ImportError:
+    def log_error(context, exc=None, detail=""):
+        pass
 
 PENDING = "Pending"
 BLANK   = ""
@@ -3010,6 +3015,7 @@ def _has_nonzero_gst(text):
 
 def reconcile_premiums(sub_prod, prod, prems, text=""):
     sp = sub_prod.lower()
+    gst_mult = _detect_gst_multiplier(text)
     od_v = safe_float(prems.get('od'))
     tp_v = safe_float(prems.get('tp'))
     net_v = safe_float(prems.get('net'))
@@ -3018,8 +3024,8 @@ def reconcile_premiums(sub_prod, prod, prems, text=""):
     # 1. Motor SA TP / CV TP
     if 'sa tp' in sp or sp.endswith(' tp'):
         if tp_v > 0 and net_v == 0: net_v = tp_v
-        if gross_v == 0 and net_v > 0: gross_v = round(net_v * 1.18, 2)
-        if net_v == 0 and gross_v > 0: net_v = round(gross_v / 1.18, 2)
+        if gross_v == 0 and net_v > 0: gross_v = round(net_v * gst_mult, 2)
+        if net_v == 0 and gross_v > 0: net_v = round(gross_v / gst_mult, 2)
         if net_v > 0 and tp_v == 0: tp_v = net_v
         prems['od'] = BLANK
         prems['tp'] = str(int(round(tp_v))) if tp_v > 0 else BLANK
@@ -3027,8 +3033,8 @@ def reconcile_premiums(sub_prod, prod, prems, text=""):
     # 2. Motor SA OD (no TP -> Total OD including add-ons equals Net)
     elif 'sa od' in sp:
         if od_v > 0 and net_v == 0: net_v = od_v
-        if gross_v == 0 and net_v > 0: gross_v = round(net_v * 1.18, 2)
-        if net_v == 0 and gross_v > 0: net_v = round(gross_v / 1.18, 2)
+        if gross_v == 0 and net_v > 0: gross_v = round(net_v * gst_mult, 2)
+        if net_v == 0 and gross_v > 0: net_v = round(gross_v / gst_mult, 2)
         if net_v > 0 and (od_v == 0 or od_v < net_v): od_v = net_v
         prems['tp'] = BLANK
         prems['od'] = str(int(round(od_v))) if od_v > 0 else BLANK
@@ -3049,9 +3055,9 @@ def reconcile_premiums(sub_prod, prod, prems, text=""):
         if net_v > 0 and od_v > 0 and tp_v == 0 and net_v >= od_v:
             tp_v = net_v - od_v
         if gross_v == 0 and net_v > 0:
-            gross_v = round(net_v * 1.18, 2)
+            gross_v = round(net_v * gst_mult, 2)
         if net_v == 0 and gross_v > 0:
-            net_v = round(gross_v / 1.18, 2)
+            net_v = round(gross_v / gst_mult, 2)
         prems['od'] = str(int(round(od_v))) if od_v > 0 else BLANK
         prems['tp'] = str(int(round(tp_v))) if tp_v > 0 else BLANK
 
@@ -3066,8 +3072,8 @@ def reconcile_premiums(sub_prod, prod, prems, text=""):
 
     # 5. SME & Other
     else:
-        if gross_v == 0 and net_v > 0: gross_v = round(net_v * 1.18, 2)
-        if net_v == 0 and gross_v > 0: net_v = round(gross_v / 1.18, 2)
+        if gross_v == 0 and net_v > 0: gross_v = round(net_v * gst_mult, 2)
+        if net_v == 0 and gross_v > 0: net_v = round(gross_v / gst_mult, 2)
         prems['od'] = BLANK; prems['tp'] = BLANK
 
     prems['net'] = str(int(round(net_v))) if net_v > 0 else BLANK

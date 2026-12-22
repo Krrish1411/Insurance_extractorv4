@@ -3010,6 +3010,7 @@
       <div style="margin-top:6px; padding:7px; border-radius:7px; background:rgba(99,102,241,0.12); border:1px solid rgba(99,102,241,0.35); display:flex; flex-direction:column; gap:5px;">
         <div style="font-weight:700; color:#c7d2fe; font-size:11px;">🧪 Beta v4 Excel Benchmark (PDF ↔ MIS 100%)</div>
         <select id="ins-bench-mode" class="ins-case-select" style="font-size:11px;" ${benchmarkRunning ? "disabled" : ""}>
+          <option value="dec15_plus" ${benchmarkMode === "dec15_plus" ? "selected" : ""}>Phase 4: Dec 15+ New IRDAI Format (140 Rows)</option>
           <option value="phase1_4w_pkg" ${benchmarkMode === "phase1_4w_pkg" ? "selected" : ""}>Phase 1A: Motor - 4w Package (3-5/Co.)</option>
           <option value="phase1_2w_pkg" ${benchmarkMode === "phase1_2w_pkg" ? "selected" : ""}>Phase 1B: Motor - 2w Package (3-5/Co.)</option>
           <option value="phase1_2w_tp" ${benchmarkMode === "phase1_2w_tp" ? "selected" : ""}>Phase 1C: Motor - SA TP - 2w (3-5/Co.)</option>

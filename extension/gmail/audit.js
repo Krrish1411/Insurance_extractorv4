@@ -534,6 +534,35 @@
                 }).join("")}
               </tbody>
             </table>`;
+          const sendBtn = document.createElement("button");
+          sendBtn.type = "button";
+          sendBtn.textContent = "📤 Send Missing UIDs to Workstation";
+          sendBtn.style.cssText = "margin-top:8px;padding:6px 10px;border-radius:6px;border:1px solid #38bdf8;background:#0f172a;color:#38bdf8;font-size:11px;font-weight:700;cursor:pointer;";
+          sendBtn.onclick = async () => {
+            sendBtn.disabled = true;
+            sendBtn.textContent = "Sending...";
+            try {
+              const payload = missing.map((m) => ({
+                dateStr: m.dateStr || "",
+                sender: m.sender || "",
+                subj: m.subj || "",
+                link: m.link || "",
+                msgCount: Number(m.msgCount) || 1,
+              }));
+              const r = await fetch("http://127.0.0.1:5052/api/day-end/gmail-audit", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ missing_uids: payload }),
+              });
+              const d = await r.json().catch(() => ({}));
+              if (!r.ok || !d.ok) throw new Error(d.error || "Workstation not reachable");
+              sendBtn.textContent = `✅ Sent ${d.count} Missing UIDs to Day-End Verifier`;
+            } catch (err) {
+              sendBtn.disabled = false;
+              sendBtn.textContent = "⚠️ Failed — Retry Send to Workstation";
+            }
+          };
+          resultsEl.appendChild(sendBtn);
         }
       } finally {
         if (window.location.hash !== origHash) window.location.hash = origHash;

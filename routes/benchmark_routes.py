@@ -69,8 +69,7 @@ def api_benchmark_ingest():
             except Exception:
                 pass
 
-        gt_rows = bench_eng.load_excel_ground_truth()
-        gt_row = next((r for r in gt_rows if str(r.get("unique_id")) == uid), None)
+        gt_row = bench_eng.find_ground_truth_by_uid(uid)
         if not gt_row:
             return jsonify({"ok": False, "error": f"Unique ID {uid} not found in benchmark Excel sheet"}), 404
 

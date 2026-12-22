@@ -183,6 +183,64 @@ def _sample_per_company(rows, per_company=4, group_by_sub_product=False):
     return picked
 
 
+DEC15_QUEUE_JSON_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "dec15_benchmark_queue.json")
+
+
+def load_dec15_benchmark_queue(path=None):
+    """Safely load Dec 15+ New IRDAI Format queue JSON (140 rows, handles list/items/queue shapes)."""
+    p = path or DEC15_QUEUE_JSON_PATH
+    if not p or not os.path.exists(p):
+        return []
+    try:
+        with open(p, "r", encoding="utf-8") as f:
+            raw = json.load(f)
+    except Exception:
+        return []
+    items = raw if isinstance(raw, list) else (raw.get("items") or raw.get("queue") or [])
+    out = []
+    for it in items:
+        if not isinstance(it, dict):
+            continue
+        uid = str(it.get("unique_id") or "").strip()
+        if not uid:
+            continue
+        ins_com = str(it.get("ins_com") or it.get("company") or "").strip()
+        prod = str(it.get("prod") or it.get("product") or "").strip()
+        out.append({
+            "unique_id": uid,
+            "row_num": it.get("row_num"),
+            "inward_date": str(it.get("inward_date") or "").strip(),
+            "policy_no": str(it.get("policy_no") or "").strip(),
+            "client_name": str(it.get("client_name") or "").strip(),
+            "ins_com": ins_com,
+            "company": ins_com,
+            "prod": prod,
+            "product": prod,
+            "sub_product": str(it.get("sub_product") or "").strip(),
+            "net_amount": str(it.get("net_amount") or ""),
+            "total_pre": str(it.get("total_pre") or ""),
+            "od": str(it.get("od") or ""),
+            "tp": str(it.get("tp") or ""),
+            "comm_pre": str(it.get("comm_pre") or ""),
+            "sum_idv": str(it.get("sum_idv") or ""),
+            "expiry": str(it.get("expiry") or ""),
+        })
+    return out
+
+
+def find_ground_truth_by_uid(uid, excel_path=None):
+    """Look up ground truth row by Unique ID in NOV 26 Excel first, then Dec 15+ queue JSON."""
+    clean_uid = str(uid or "").strip()
+    if not clean_uid:
+        return None
+    gt_rows = load_excel_ground_truth(excel_path=excel_path)
+    hit = next((r for r in gt_rows if str(r.get("unique_id")) == clean_uid), None)
+    if hit:
+        return hit
+    dec_rows = load_dec15_benchmark_queue()
+    return next((r for r in dec_rows if str(r.get("unique_id")) == clean_uid), None)
+
+
 def build_benchmark_queue(
     mode="phase1_4w_pkg",
     excel_path=None,
@@ -225,7 +283,9 @@ def build_benchmark_queue(
         "phase1_travel": "health - travel",
     }
 
-    if mode in phase1_targets:
+    if mode == "dec15_plus":
+        selected = load_dec15_benchmark_queue()
+    elif mode in phase1_targets:
         tgt = phase1_targets[mode]
         matched_rows = [r for r in all_rows if (r["sub_product"] or "").strip().lower() == tgt]
         selected = _sample_per_company(matched_rows, per_company=4, group_by_sub_product=False)

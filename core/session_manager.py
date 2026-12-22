@@ -69,8 +69,12 @@ class SessionManager:
             self.active_session_id = sid
             afid = payload.get("active_file_id") or ""
             self.active_file_id = afid if afid in files_map else next(iter(files_map.keys()))
-        except Exception:
-            pass
+        except Exception as exc:
+            try:
+                from core.error_logger import log_error
+                log_error("session_manager._restore_from_sqlite", exc)
+            except Exception:
+                pass
 
     def _recompute_record(self, file_rec, recalc_comm=False):
         fields = file_rec["fields"]
@@ -253,8 +257,12 @@ class SessionManager:
         try:
             with open(log_path, "w", encoding="utf-8") as jf:
                 json.dump(log_data, jf, indent=2, ensure_ascii=False)
-        except Exception:
-            pass
+        except Exception as exc:
+            try:
+                from core.error_logger import log_error
+                log_error("session_manager._restore_from_sqlite", exc)
+            except Exception:
+                pass
         try:
             for fid, rec in sess["files"].items():
                 session_db.upsert_record(session_id, rec)
@@ -264,8 +272,12 @@ class SessionManager:
                 folder_name=sess.get("folder_name", ""),
                 session_path=sess.get("session_path", ""),
             )
-        except Exception:
-            pass
+        except Exception as exc:
+            try:
+                from core.error_logger import log_error
+                log_error("session_manager._restore_from_sqlite", exc)
+            except Exception:
+                pass
 
     @staticmethod
     def _norm_subj(s):
@@ -481,8 +493,12 @@ class SessionManager:
             }
             with open(target_log, "a", encoding="utf-8") as f:
                 f.write(json.dumps(entry, ensure_ascii=False) + "\n")
-        except Exception:
-            pass
+        except Exception as exc:
+            try:
+                from core.error_logger import log_error
+                log_error("session_manager._restore_from_sqlite", exc)
+            except Exception:
+                pass
 
     @staticmethod
     def get_corrections_summary(log_path=None, limit=50):
@@ -803,8 +819,12 @@ class SessionManager:
         try:
             if sid:
                 session_db.clear_session(sid)
-        except Exception:
-            pass
+        except Exception as exc:
+            try:
+                from core.error_logger import log_error
+                log_error("session_manager._restore_from_sqlite", exc)
+            except Exception:
+                pass
         return True
 
     def get_active_record(self):
@@ -1058,7 +1078,11 @@ class SessionManager:
             subprocess.run(["ps2pdf", ps_path, output_pdf_path], check=False, capture_output=True)
             if os.path.exists(ps_path):
                 os.unlink(ps_path)
-        except Exception:
-            pass
+        except Exception as exc:
+            try:
+                from core.error_logger import log_error
+                log_error("session_manager._restore_from_sqlite", exc)
+            except Exception:
+                pass
 
 session_manager = SessionManager()

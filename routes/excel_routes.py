@@ -126,3 +126,73 @@ def delete_learning_rule():
     return jsonify({"ok": True, "rules": learning_engine.list_rules()})
 
 
+# ─── 3-Way Day-End Verifier (Zero-Dep, Non-Circular) ─────────────────────────
+_DAY_END_GMAIL_AUDIT_CACHE = {"updated_at": "", "missing_uids": []}
+
+
+@excel_bp.route("/api/day-end/gmail-audit", methods=["POST", "GET", "OPTIONS"])
+def api_day_end_gmail_audit():
+    if request.method == "OPTIONS":
+        return ("", 204)
+    if request.method == "GET":
+        return jsonify({"ok": True, **_DAY_END_GMAIL_AUDIT_CACHE})
+    from datetime import datetime
+    body = request.get_json(silent=True) or {}
+    items = body.get("missing_uids")
+    if not isinstance(items, list):
+        return jsonify({"ok": False, "error": "missing_uids list required"}), 400
+    _DAY_END_GMAIL_AUDIT_CACHE["missing_uids"] = items[:500]
+    _DAY_END_GMAIL_AUDIT_CACHE["updated_at"] = datetime.now().strftime("%d/%m/%Y %H:%M")
+    return jsonify({"ok": True, "count": len(_DAY_END_GMAIL_AUDIT_CACHE["missing_uids"]), "updated_at": _DAY_END_GMAIL_AUDIT_CACHE["updated_at"]})
+
+
+@excel_bp.route("/api/day-end-verify", methods=["POST", "OPTIONS"])
+def api_day_end_verify():
+    if request.method == "OPTIONS":
+        return ("", 204)
+    import json as _json
+    import os as _os
+    import tempfile as _tempfile
+    from core.day_end_verifier import parse_html_xls, load_excel_rows_for_day_end, reconcile_day_end
+    from core.error_logger import log_error
+
+    up = request.files.get("portal_file") or request.files.get("file")
+    if not up or not up.filename:
+        return jsonify({"ok": False, "error": "Please select PutUpRegister.xls exported from mineinsu.com"}), 400
+
+    date_filter = str(request.form.get("date_filter") or "").strip()
+    mail_missing_raw = request.form.get("mail_missing_uids") or ""
+    mail_missing = list(_DAY_END_GMAIL_AUDIT_CACHE.get("missing_uids") or [])
+    if mail_missing_raw:
+        try:
+            parsed = _json.loads(mail_missing_raw)
+            if isinstance(parsed, list):
+                mail_missing = parsed
+        except Exception as exc:
+            log_error("excel_routes.api_day_end_verify.mail_json", exc)
+
+    try:
+        settings = excel_writer.get_settings() if hasattr(excel_writer, "get_settings") else {}
+        tol = float(settings.get("amount_tolerance_rs", 2) or 2)
+        excel_path = excel_writer.resolve_target_path()
+        with _tempfile.TemporaryDirectory() as tmpdir:
+            tmp_xls = _os.path.join(tmpdir, "putup_upload.xls")
+            up.save(tmp_xls)
+            portal_rows = parse_html_xls(tmp_xls)
+        excel_rows = load_excel_rows_for_day_end(excel_path, date_filter=date_filter)
+        report = reconcile_day_end(excel_rows, portal_rows, mail_missing_uids=mail_missing, tolerance_rs=tol)
+        return jsonify({
+            "ok": True,
+            "excel_file": _os.path.basename(excel_path),
+            "excel_count": len(excel_rows),
+            "portal_count": len(portal_rows),
+            "gmail_audit_updated_at": _DAY_END_GMAIL_AUDIT_CACHE.get("updated_at", ""),
+            "tolerance_rs": tol,
+            "report": report,
+        })
+    except Exception as exc:
+        log_error("excel_routes.api_day_end_verify", exc)
+        return jsonify({"ok": False, "error": str(exc)}), 500
+
+
+

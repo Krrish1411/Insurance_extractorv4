@@ -376,6 +376,116 @@ async function saveSettingsModal() {
 }
 
 
+// ── BETA v4 PRO: 3-WAY DAY-END VERIFIER MODAL ──────────
+function openDayEndModal() {
+  const m = document.getElementById('day-end-modal');
+  if (m) m.classList.add('is-active');
+}
+
+function closeDayEndModal() {
+  const m = document.getElementById('day-end-modal');
+  if (m) m.classList.remove('is-active');
+}
+
+function renderDayEndResultHtml(data) {
+  const rep = data.report || {};
+  const s = rep.summary || {};
+  const pill = (label, val, color) =>
+    `<div style="padding:8px 12px;border-radius:8px;background:#0f172a;border:1px solid ${color};text-align:center;min-width:110px;">
+       <div style="font-size:1.15rem;font-weight:800;color:${color};">${escHtml(val ?? 0)}</div>
+       <div style="font-size:0.7rem;color:#94a3b8;">${escHtml(label)}</div>
+     </div>`;
+  const listTable = (title, color, rows, cols) => {
+    if (!rows || !rows.length) return '';
+    return `<div style="margin-top:12px;">
+      <div style="font-weight:700;color:${color};margin-bottom:4px;">${escHtml(title)} (${rows.length})</div>
+      <table style="width:100%;border-collapse:collapse;font-size:0.76rem;background:#0f172a;border-radius:6px;overflow:hidden;">
+        <thead><tr style="border-bottom:1px solid #334155;color:#94a3b8;text-align:left;">
+          ${cols.map(c => `<th style="padding:5px 6px;">${escHtml(c.label)}</th>`).join('')}
+        </tr></thead>
+        <tbody>
+          ${rows.map(r => `<tr style="border-bottom:1px solid #1e293b;">
+            ${cols.map(c => `<td style="padding:5px 6px;">${escHtml(c.get(r))}</td>`).join('')}
+          </tr>`).join('')}
+        </tbody>
+      </table>
+    </div>`;
+  };
+  return `
+    <div style="font-size:0.74rem;color:#94a3b8;margin-bottom:8px;">
+      Excel: <strong>${escHtml(data.excel_file || '')}</strong> (${escHtml(data.excel_count || 0)} rows) ·
+      MineInsu: <strong>${escHtml(data.portal_count || 0)} rows</strong> ·
+      Tolerance: ±₹${escHtml(data.tolerance_rs ?? 2)}
+      ${data.gmail_audit_updated_at ? ` · Gmail Audit: ${escHtml(data.gmail_audit_updated_at)}` : ''}
+    </div>
+    <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
+      ${pill('Matched', s.matched, '#10b981')}
+      ${pill('Amount/Field Diff', s.amount_mismatch, '#f59e0b')}
+      ${pill('Missing in MineInsu', s.missing_in_portal, '#ef4444')}
+      ${pill('Missing in Excel', s.missing_in_excel, '#a855f7')}
+      ${pill('Missing Gmail UID', s.missing_uid_in_mail, '#38bdf8')}
+    </div>
+    ${listTable('Amount / Field Mismatches', '#f59e0b', rep.amount_mismatch, [
+      { label: 'UID', get: r => r.unique_id || '-' },
+      { label: 'Policy No', get: r => r.policy_no || '-' },
+      { label: 'Client', get: r => r.client_name || '-' },
+      { label: 'Diffs', get: r => (r.field_diffs || []).join(' | ') },
+    ])}
+    ${listTable('Missing in MineInsu Portal', '#ef4444', rep.missing_in_portal, [
+      { label: 'UID', get: r => r.unique_id || '-' },
+      { label: 'Policy No', get: r => r.policy_no || '-' },
+      { label: 'Client', get: r => r.client_name || '-' },
+      { label: 'Excel Total', get: r => r.excel_total || '' },
+    ])}
+    ${listTable('Missing in Master Excel', '#a855f7', rep.missing_in_excel, [
+      { label: 'UID', get: r => r.unique_id || '-' },
+      { label: 'Policy No', get: r => r.policy_no || '-' },
+      { label: 'Client', get: r => r.client_name || '-' },
+      { label: 'Portal Total', get: r => r.portal_total || '' },
+    ])}
+    ${listTable('Missing Gmail Unique ID Replies', '#38bdf8', rep.missing_uid_in_mail, [
+      { label: 'Date', get: r => r.dateStr || '-' },
+      { label: 'Sender', get: r => r.sender || '-' },
+      { label: 'Subject', get: r => r.subj || r.subject || '-' },
+    ])}
+  `;
+}
+
+async function runDayEndVerify() {
+  const fileInp = document.getElementById('day-end-file-input');
+  const dateInp = document.getElementById('day-end-date-filter');
+  const body = document.getElementById('day-end-modal-body');
+  const btn = document.getElementById('btn-run-day-end');
+  const file = fileInp && fileInp.files && fileInp.files[0];
+  if (!file) {
+    showToast('Please select PutUpRegister.xls first.');
+    return;
+  }
+  const fd = new FormData();
+  fd.append('portal_file', file);
+  fd.append('date_filter', (dateInp && dateInp.value || '').trim());
+  if (btn) { btn.disabled = true; btn.textContent = 'Checking...'; }
+  body.innerHTML = 'Running 3-way reconciliation...';
+  try {
+    const resp = await fetch('/api/day-end-verify', { method: 'POST', body: fd });
+    const data = await resp.json();
+    if (!resp.ok || !data.ok) throw new Error(data.error || 'Day-End verification failed');
+    body.innerHTML = renderDayEndResultHtml(data);
+  } catch (e) {
+    body.innerHTML = `<div style="color:#f87171;">Error: ${escHtml(e.message)}</div>`;
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = 'Run 3-Way Check'; }
+  }
+}
+
+document.addEventListener('keydown', (ev) => {
+  if (ev.key === 'Escape') {
+    const dm = document.getElementById('day-end-modal');
+    if (dm && dm.classList.contains('is-active')) closeDayEndModal();
+  }
+});
+
+
 // ── BETA v4 PRO: BENCHMARK REPORT MODAL ────────────────
 async function openBenchmarkModal() {
   document.getElementById('benchmark-modal').classList.add('is-active');
