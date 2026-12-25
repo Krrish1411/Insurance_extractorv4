@@ -4,7 +4,7 @@ BLANK = ""
 PENDING = "Pending"
 
 
-def build_mis_row(d, policy_type="Fresh", agent_code="", vlookup_formula="", office_remark=None, discount=None):
+def build_mis_row(d, policy_type="Fresh", agent_code="", vlookup_formula="", office_remark=None, discount=None, quote_blank_excel=False):
     """
     Builds the exact MIS Excel row (Columns A through AL = 38 columns).
     - Col E: Policy Type (Fresh / Renewal / Rollover)
@@ -96,7 +96,7 @@ def build_mis_row(d, policy_type="Fresh", agent_code="", vlookup_formula="", off
         sum_idv_val,                    # AG (Col 33) SUM INS// IDV
         BLANK,                          # AH (Col 34) Agent Remark
         off_rem,                        # AI (Col 35) Office Remark
-        d.get('expiry', BLANK),         # AJ (Col 36) POL. EXP DATE
-        d.get('policy_no', BLANK),      # AK (Col 37) POLICY NO.
+        BLANK if quote_blank_excel else d.get('expiry', BLANK),    # AJ (Col 36) POL. EXP DATE
+        BLANK if quote_blank_excel else d.get('policy_no', BLANK), # AK (Col 37) POLICY NO.
         d.get('intermediary', BLANK),   # AL (Col 38) AGENCY NAME
     ]

@@ -210,6 +210,16 @@ class AutomatedExcelWriter:
                 return r
         return None
 
+    def _find_row_by_unique_id(self, ws, unique_id):
+        norm = str(unique_id or "").strip()
+        if not norm:
+            return None
+        for r in range(ws.max_row, 1, -1):
+            val = str(ws.cell(r, 2).value or "").strip()
+            if val == norm:
+                return r
+        return None
+
     def _get_session_state_path(self):
         return os.path.join(os.path.dirname(self.settings_path), "excel_session_state.json")
 
@@ -243,9 +253,15 @@ class AutomatedExcelWriter:
         except Exception:
             pass
 
-    def _write_case_to_ws(self, ws, fields, policy_type="Fresh", tpa_code="", unique_id="", login_date="", add_session_gap=False):
-        pol_no = (fields.get("policy_no") or "").strip()
-        existing_row = self._find_row_by_policy(ws, pol_no)
+    def _write_case_to_ws(self, ws, fields, policy_type="Fresh", tpa_code="", unique_id="", login_date="", add_session_gap=False, existing_row_num=None, quote_blank_excel=False):
+        pol_no = "" if quote_blank_excel else (fields.get("policy_no") or "").strip()
+        existing_row = None
+        if existing_row_num and int(existing_row_num) >= 2 and int(existing_row_num) <= ws.max_row:
+            existing_row = int(existing_row_num)
+        if existing_row is None and unique_id:
+            existing_row = self._find_row_by_unique_id(ws, unique_id)
+        if existing_row is None:
+            existing_row = self._find_row_by_policy(ws, pol_no)
         is_update = existing_row is not None
         if is_update:
             row_idx = existing_row
@@ -259,6 +275,7 @@ class AutomatedExcelWriter:
             agent_code=tpa_code,
             office_remark=fields.get("office_remark", ""),
             discount=fields.get("discount", ""),
+            quote_blank_excel=quote_blank_excel,
         )
 
         inward_dt = None
@@ -301,9 +318,9 @@ class AutomatedExcelWriter:
 
         return row_idx, is_update
 
-    def append_or_update_case(self, fields, policy_type="Fresh", tpa_code="", unique_id="", login_date="", session_id=None):
+    def append_or_update_case(self, fields, policy_type="Fresh", tpa_code="", unique_id="", login_date="", session_id=None, existing_row_num=None, quote_blank_excel=False):
         """
-        Append a verified case row (or update an existing row matched by Policy No)
+        Append a verified case row (or update an existing row matched by row_num / Unique ID / Policy No)
         in the Automated Excel workbook. Returns dict with row_num and target_path.
         """
         with self._file_lock:
@@ -316,7 +333,7 @@ class AutomatedExcelWriter:
             need_gap = self._should_add_session_gap(target_path, session_id)
             row_idx, is_update = self._write_case_to_ws(
                 ws, fields, policy_type=policy_type, tpa_code=tpa_code, unique_id=unique_id, login_date=login_date,
-                add_session_gap=need_gap,
+                add_session_gap=need_gap, existing_row_num=existing_row_num, quote_blank_excel=quote_blank_excel,
             )
             self._atomic_save(wb, target_path)
             self._mark_session_written(target_path, session_id)
@@ -365,6 +382,8 @@ class AutomatedExcelWriter:
                     unique_id=rec.get("unique_id", ""),
                     login_date=rec.get("mail_date", ""),
                     add_session_gap=need_gap,
+                    existing_row_num=rec.get("excel_row_num"),
+                    quote_blank_excel=bool(rec.get("quote_blank_excel")),
                 )
                 if not is_update:
                     need_gap = False
@@ -388,7 +407,7 @@ class AutomatedExcelWriter:
             }
 
     def update_unique_id(self, unique_id, policy_no="", row_num=None, session_id=None):
-        """Update Col B (UNIQUE ID) for an existing row matched by row_num or policy_no."""
+        """Update Col B (UNIQUE ID) for an existing row matched by row_num, Unique ID, or policy_no."""
         if not unique_id:
             return {"success": False, "error": "Empty unique_id"}
         with self._file_lock:
@@ -399,7 +418,9 @@ class AutomatedExcelWriter:
             wb = openpyxl.load_workbook(target_path)
             ws = wb["MIS"]
 
-            target_row = row_num if row_num and row_num >= 2 else self._find_row_by_policy(ws, policy_no)
+            target_row = row_num if row_num and int(row_num) >= 2 and int(row_num) <= ws.max_row else None
+            if not target_row:
+                target_row = self._find_row_by_unique_id(ws, unique_id) or self._find_row_by_policy(ws, policy_no)
             if not target_row:
                 return {"success": False, "error": f"Policy '{policy_no}' not found in Automated Excel yet."}
 

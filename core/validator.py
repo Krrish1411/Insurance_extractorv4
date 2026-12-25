@@ -62,7 +62,7 @@ def _is_junk_text(val):
     return False
 
 
-def validate_case(fields, tpa_code="", policy_type="Fresh", mail_conflicts=None, has_mail=False):
+def validate_case(fields, tpa_code="", policy_type="Fresh", mail_conflicts=None, has_mail=False, quote_blank_excel=False):
     """
     Validate a policy record and return:
     {
@@ -85,7 +85,9 @@ def validate_case(fields, tpa_code="", policy_type="Fresh", mail_conflicts=None,
     elif fields.get("scanned_manual_required"):
         warnings.append("Scanned PDF detected — manual verification / entry required.")
 
-    if fields.get("pending_doc"):
+    if quote_blank_excel:
+        warnings.append("📝 Renewal Quote mode: Policy No & Expiry kept blank in Excel")
+    elif fields.get("pending_doc"):
         warnings.append("Document flagged as Pending / Quote / Receipt — verify policy is issued.")
 
     prod = (fields.get("prod") or "").strip()
@@ -98,6 +100,8 @@ def validate_case(fields, tpa_code="", policy_type="Fresh", mail_conflicts=None,
         ("policy_no", "Policy Number"),
         ("ins_com", "Insurance Company"),
     ]:
+        if quote_blank_excel and key == "policy_no":
+            continue
         val = (fields.get(key) or "").strip()
         if not val or val.lower() == "pending":
             errors.append(f"Missing {label}")
@@ -177,9 +181,9 @@ def validate_case(fields, tpa_code="", policy_type="Fresh", mail_conflicts=None,
     # 3. Date sanity
     d_start = _parse_dmy(fields.get("start_date"))
     d_exp = _parse_dmy(fields.get("expiry"))
-    if not d_start:
+    if not d_start and not quote_blank_excel:
         errors.append("Missing or invalid Policy Start Date")
-    if not d_exp:
+    if not d_exp and not quote_blank_excel:
         errors.append("Missing or invalid Policy Expiry Date")
     if d_start and d_exp:
         days = (d_exp - d_start).days
@@ -223,7 +227,9 @@ def validate_case(fields, tpa_code="", policy_type="Fresh", mail_conflicts=None,
             if idv is not None and idv > 0:
                 warnings.append("SA TP policy should have IDV = 0")
         else:
-            if idv is None or idv <= 0:
+            if idv is not None and idv == 0 and ("package" in sp_low or "bundled" in sp_low):
+                warnings.append("Package policy has IDV = 0 — please verify IDV")
+            elif idv is None or idv <= 0:
                 errors.append("Missing or zero IDV")
 
         # 2W Bike vs Scooter sanity check
@@ -236,6 +242,10 @@ def validate_case(fields, tpa_code="", policy_type="Fresh", mail_conflicts=None,
                 errors.append(f"Model '{model}' looks like a BIKE, but TW Type is SCOOTER")
             elif tw == "BIKE" and any(s in m_low for s in KNOWN_SCOOTERS):
                 errors.append(f"Model '{model}' looks like a SCOOTER, but TW Type is BIKE")
+    elif "package" in sp_low:
+        idv = _to_num(fields.get("sum_idv"))
+        if idv is not None and idv == 0:
+            warnings.append("Package policy has IDV = 0 — please verify IDV")
 
     # 5. Mandatory Mail Check for 4W Package & 4W SA OD:
     # Always require Discount (numeric or "NO IDEA") AND With/Without Add-on.

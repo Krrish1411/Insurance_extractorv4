@@ -169,6 +169,25 @@ function createPolicyCard(p, idx) {
         ${p.attachment_folder ? `<span class="badge-folder" title="Downloads/insurance_cases/${escAttr(p.attachment_folder)}">📁 ${escHtml(p.attachment_folder)}</span>` : ''}
         ${p.client_group_code ? `<span class="badge badge-uid" title="Captured Client Group Code" onclick="copyBlockValue('${escAttr(p.client_group_code)}', 'Group Code', event)">👤 Group: ${escHtml(p.client_group_code)}</span>` : ''}
         ${p.unique_id ? `<span class="badge badge-uid" title="Click to copy Unique ID" onclick="copyBlockValue('${escAttr(p.unique_id)}', 'Unique ID', event)">🆔 ID: ${escHtml(p.unique_id)} 📋</span>` : ''}
+        <div style="display:inline-flex; align-items:center; gap:4px;" onclick="event.stopPropagation()">
+          <input type="text" class="text-input" id="manual-uid-input-${p.file_id}"
+                 value="${escHtml(p.unique_id || '')}" placeholder="Manual UID..."
+                 style="width:94px; padding:2px 6px; font-size:0.73rem;"
+                 onclick="event.stopPropagation()"
+                 onkeydown="if(event.key==='Enter'){ event.preventDefault(); saveManualUniqueId('${p.file_id}'); }" />
+          <button type="button" class="btn btn-primary btn-sm" id="btn-save-uid-${p.file_id}"
+                  style="padding:2px 8px; font-size:0.72rem;"
+                  onclick="event.stopPropagation(); saveManualUniqueId('${p.file_id}')"
+                  title="Manually save Unique ID (syncs Master Excel + Gmail Batch/Insert UID)">
+            🆔 ${p.unique_id ? 'Update UID' : 'Save UID'}
+          </button>
+        </div>
+        <button type="button" class="btn btn-secondary btn-sm" id="btn-quote-blank-${p.file_id}"
+                onclick="event.stopPropagation(); toggleQuoteBlankExcel('${p.file_id}')"
+                style="padding:2px 8px; font-size:0.72rem; ${p.quote_blank_excel ? 'border-color:#f59e0b; background:rgba(245,158,11,0.2); color:#fde68a;' : ''}"
+                title="Renewal Quote Mode: keep Policy No & Expiry BLANK in Excel while using temp Policy No on Portal">
+          ${p.quote_blank_excel ? '📝 Quote (Excel Blank) ✓' : '📝 Quote Mode'}
+        </button>
         <button type="button" class="btn btn-secondary btn-sm" id="btn-uid-extra-${p.file_id}"
                 onclick="openUidExtraMsgModal('${p.file_id}')"
                 style="padding:2px 8px; font-size:0.72rem; ${p.uid_extra_msg ? 'border-color:#a855f7; background:rgba(168,85,247,0.2); color:#e9d5ff;' : ''}"
@@ -397,7 +416,7 @@ function createPolicyCard(p, idx) {
 
     <!-- HEALTH FLOATER MEMBERS SECTION (HTML & Portal Page 2 Only - Never Excel) -->
     <div class="cheque-details-box" id="health-members-box-${p.file_id}"
-         style="${(p.fields.prod === 'Health' || (p.fields.health_members || []).length > 0) ? 'display:block; border-color:rgba(14,165,233,0.45); background:rgba(14,165,233,0.06);' : 'display:none;'}">
+         style="${p.fields.prod === 'Health' ? 'display:block; border-color:rgba(14,165,233,0.45); background:rgba(14,165,233,0.06);' : 'display:none;'}">
       <div class="cheque-header" style="margin-bottom:8px;">
         <div class="cheque-title" style="color:#7dd3fc;">
           <span>👨‍👩‍👧‍👦</span> Insured Health Members (Floater / Individual &mdash; Portal Page 2 Only, Not in Excel)
@@ -889,6 +908,41 @@ function selectSearchableOption(fileId, fieldKey, val) {
   commitSearchableValue(fileId, fieldKey, val);
 }
 
+function refreshStructuralCardDom(p) {
+  if (!p) return;
+  const fid = p.file_id;
+  const gridEl = document.getElementById(`grid-${fid}`);
+  if (gridEl) gridEl.innerHTML = renderFieldCells(p);
+
+  const healthBox = document.getElementById(`health-members-box-${fid}`);
+  if (healthBox) {
+    if (p.fields && p.fields.prod === 'Health') {
+      healthBox.style.display = 'block';
+      healthBox.style.borderColor = 'rgba(14,165,233,0.45)';
+      healthBox.style.background = 'rgba(14,165,233,0.06)';
+      const rowsEl = document.getElementById(`health-members-rows-${fid}`);
+      if (rowsEl && typeof renderHealthMembersRows === 'function') {
+        rowsEl.innerHTML = renderHealthMembersRows(p);
+      }
+    } else {
+      healthBox.style.display = 'none';
+    }
+  }
+
+  const chequeBox = document.getElementById(`cheque-box-${fid}`);
+  if (chequeBox) {
+    const isChq = String((p.fields && p.fields.payment_mode) || '').toUpperCase() === 'CHEQUE';
+    chequeBox.style.display = isChq ? 'block' : 'none';
+  }
+
+  const valEl = document.getElementById(`val-banner-${fid}`);
+  if (valEl) valEl.innerHTML = renderValidationBanner(p);
+  if (typeof refreshCoBadgeAndCell === 'function') refreshCoBadgeAndCell(p);
+  if (typeof refreshPortalUiForCard === 'function') refreshPortalUiForCard(fid);
+  if (typeof updateDashboardMetrics === 'function') updateDashboardMetrics();
+  if (typeof renderProSidebars === 'function') renderProSidebars();
+}
+
 function commitSearchableValue(fileId, fieldKey, val) {
   closeAllSearchableDropdowns();
 
@@ -917,35 +971,37 @@ function commitSearchableValue(fileId, fieldKey, val) {
     // If sub-product belongs to a specific product category, auto-align product!
     if (val.startsWith('CV')) {
       p.fields.prod = 'Commercial';
-      const prodLabel = document.getElementById(`label-${fileId}-prod`);
-      if (prodLabel) prodLabel.textContent = 'Commercial';
     } else if (val.startsWith('Health')) {
       p.fields.prod = 'Health';
-      const prodLabel = document.getElementById(`label-${fileId}-prod`);
-      if (prodLabel) prodLabel.textContent = 'Health';
     } else if (val.startsWith('SME')) {
       p.fields.prod = 'SME';
-      const prodLabel = document.getElementById(`label-${fileId}-prod`);
-      if (prodLabel) prodLabel.textContent = 'SME';
     } else if (val.startsWith('Motor')) {
       p.fields.prod = 'Motor';
-      const prodLabel = document.getElementById(`label-${fileId}-prod`);
-      if (prodLabel) prodLabel.textContent = 'Motor';
     }
 
     if (String(val).toLowerCase().includes('tp')) {
       p.fields.sum_idv = '0';
-      const idvInput = document.getElementById(`input-${fileId}-sum_idv`);
-      if (idvInput) idvInput.value = '0';
+    }
+    if (p.portal_mapping) {
+      delete p.portal_mapping.insurance_type;
+      delete p.portal_mapping.insurance_sub_type;
+      delete p.portal_mapping.product_name;
     }
   }
 
   if (fieldKey === 'prod') {
-    // If product changed, update sub-product dropdown options
-    const subOpts = getFieldOptions('sub_product', fileId);
-    const subOptsContainer = document.getElementById(`ss-opts-${fileId}-sub_product`);
-    if (subOptsContainer) {
-      subOptsContainer.innerHTML = renderDropdownOptionsHtml(fileId, 'sub_product', subOpts, p.fields.sub_product || '', '');
+    const curSub = String(p.fields.sub_product || '');
+    const subOwner = curSub.startsWith('CV') ? 'Commercial'
+      : (curSub.startsWith('Health') ? 'Health'
+        : (curSub.startsWith('SME') ? 'SME'
+          : (curSub.startsWith('Motor') ? 'Motor' : '')));
+    if (subOwner && subOwner !== val) {
+      p.fields.sub_product = '';
+    }
+    if (p.portal_mapping) {
+      delete p.portal_mapping.insurance_type;
+      delete p.portal_mapping.insurance_sub_type;
+      delete p.portal_mapping.product_name;
     }
   }
 
@@ -972,6 +1028,9 @@ function commitSearchableValue(fileId, fieldKey, val) {
 
   updateCellModifiedStatus(fileId, fieldKey, val);
   recomputeLocalMisRow(p);
+  if (fieldKey === 'prod' || fieldKey === 'sub_product') {
+    refreshStructuralCardDom(p);
+  }
   const prevEl = document.getElementById(`preview-${fileId}`);
   if (prevEl) prevEl.innerHTML = renderRowPreview(p);
   syncFieldBackend(fileId, fieldKey, val);

@@ -35,8 +35,11 @@ def write_excel_row():
         unique_id=rec.get("unique_id", ""),
         login_date=rec.get("mail_date", ""),
         session_id=sid,
+        existing_row_num=rec.get("excel_row_num"),
+        quote_blank_excel=bool(rec.get("quote_blank_excel")),
     )
     rec["excel_row_num"] = res["row_num"]
+    session_manager.save_session(sid)
     return jsonify(res)
 
 

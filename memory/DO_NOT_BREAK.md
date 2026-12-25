@@ -36,6 +36,9 @@
 9. **India-First Date Format:** Always `DD/MM/YYYY` in Extractor & Excel, and `DD-MMM-YYYY` in `mineinsu.com` Flatpickr calendars (Day first!).
 10. **Cheque OCR & Mail Guard (`core/cheque_detector.py`, `core/mail_parser.py`):** Mail fuzzy cheque hints (`cheq`/`chq`/`by check`) force `payment_mode = "CHEQUE"` without blindly picking `img_files[0]` (PAN/RC); OCR scans 4 rotations prioritizing non-KYC images, rejects PAN/Aadhaar cards, and syncs live to Workstation even if card is focused.
 11. **Crash-Safe Session Restore (`core/session_manager.py`, `core/session_db.py`, `static/js/workstation.js`):** Live edits auto-save via 450ms debounce + `pagehide` beacon to SQLite WAL (`data/workstation_state.db`) and auto-restore across browser/server restarts until `End Session` clears them. Tests MUST use `INS_TEST_MODE=1` isolated temp DBs.
+12. **Category-Switch Interconnectivity (`core/session_manager.py`, `static/js/card_renderer.js`, `extension/mineinsu_content.js`):** Switching `prod`/`sub_product` (`Health ↔ Motor ↔ Commercial ↔ SME`) must swap `Age ↔ Discount`, hide/stash `health_members`, invalidate stale `portal_mapping`, backfill skipped `mail_parsed` hints, and check `f.prod === "Health"` strictly on Portal Page 2.
+13. **Package `IDV = 0` Warning (`core/validator.py`):** Package/Bundled policies with explicit `IDV = 0` must show a yellow warning (`"Package policy has IDV = 0 — please verify IDV"`) without blocking save, while `SA TP` `IDV = 0` stays warning-free.
+14. **Renewal Quote Mode & Manual UID (`core/mis_builder.py`, `core/excel_writer.py`, `routes/case_routes.py`, `static/js/card_renderer.js`):** `quote_blank_excel` keeps Excel `Col AJ` & `Col AK` blank while allowing temp Portal values; Manual `Save UID` upserts Master Excel (`row_num` → `Unique ID` → `Policy No`) with zero duplicate rows and immediately enables Gmail `Batch IDs` & `Insert Unique ID`.
 
 ---
 

@@ -282,6 +282,7 @@ async function syncLatestSession() {
           local.completed !== srvRec.completed ||
           local.client_group_code !== srvRec.client_group_code ||
           local.excel_row_num !== srvRec.excel_row_num ||
+          Boolean(local.quote_blank_excel) !== Boolean(srvRec.quote_blank_excel) ||
           chequeChanged ||
           prevActiveId !== portalActiveFileId;
 
@@ -291,6 +292,7 @@ async function syncLatestSession() {
           local.completed = srvRec.completed;
           local.client_group_code = srvRec.client_group_code;
           local.excel_row_num = srvRec.excel_row_num;
+          local.quote_blank_excel = Boolean(srvRec.quote_blank_excel);
           if (chequeChanged) {
             local.cheque_detected_source = srvRec.cheque_detected_source;
             local.cheque_image_filename = srvRec.cheque_image_filename;
@@ -345,21 +347,20 @@ async function doResetField(fileId, key) {
     const p = policies.find(x => x.file_id === fileId);
     if (!p) return;
 
-    p.fields[key] = updatedRec.fields[key];
+    p.fields = { ...p.fields, ...(updatedRec.fields || {}) };
     p.mis_row = updatedRec.mis_row;
     if (updatedRec.validation) p.validation = updatedRec.validation;
+    if (updatedRec.portal_mapping !== undefined) p.portal_mapping = updatedRec.portal_mapping || {};
+
+    if (key === 'prod' || key === 'sub_product' || key === 'payment_mode') {
+      if (typeof refreshStructuralCardDom === 'function') refreshStructuralCardDom(p);
+      showToast(`↺ Reset ${key} to original value`);
+      return;
+    }
+
     if (updatedRec.fields && updatedRec.fields.comm_pre !== undefined) {
-      p.fields.comm_pre = updatedRec.fields.comm_pre;
-      p.fields.comm_rule = updatedRec.fields.comm_rule;
       const commInp = document.getElementById(`input-${fileId}-comm_pre`);
       if (commInp) commInp.value = p.fields.comm_pre || '';
-    }
-    if (key === 'make') {
-      p.fields.portal_make = updatedRec.fields.portal_make || '';
-      if (p.portal_mapping) p.portal_mapping.portal_make = '';
-    } else if (key === 'model') {
-      p.fields.portal_model = updatedRec.fields.portal_model || '';
-      if (p.portal_mapping) p.portal_mapping.portal_model = '';
     }
     refreshPortalUiForCard(fileId);
 
@@ -720,5 +721,68 @@ function updateHealthMemberField(fileId, idx, key, val) {
   if (!p || !Array.isArray(p.fields.health_members) || !p.fields.health_members[idx]) return;
   p.fields.health_members[idx][key] = key === 'name' ? String(val || '').toUpperCase() : String(val || '').trim();
   saveHealthMembersBackend(fileId);
+}
+
+// ── MANUAL UNIQUE ID & RENEWAL QUOTE BLANK-EXCEL MODE ───
+async function saveManualUniqueId(fileId) {
+  const p = policies.find(x => x.file_id === fileId);
+  if (!p) return;
+  const inp = document.getElementById(`manual-uid-input-${fileId}`);
+  const uid = String(inp ? inp.value : '').trim();
+  if (!uid) {
+    showToast('⚠️ Enter a Unique ID first');
+    if (inp) inp.focus();
+    return;
+  }
+  try {
+    const resp = await fetch('/api/case/unique-id', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        session_id: sessionId,
+        file_id: fileId,
+        policy_no: p.fields?.policy_no || '',
+        unique_id: uid,
+        manual_entry: true,
+      })
+    });
+    const data = await resp.json();
+    if (!resp.ok || !data.ok) throw new Error(data.error || 'Failed saving Unique ID');
+    p.unique_id = data.unique_id || uid;
+    p.completed = true;
+    p.reply_text = data.reply_text || uid;
+    if (data.excel_row_num) p.excel_row_num = data.excel_row_num;
+    renderAllPolicies();
+    const rowMsg = data.excel_row_num ? ` + Excel Row #${data.excel_row_num}` : '';
+    showToast(`🆔 Saved Unique ID ${p.unique_id}${rowMsg}! Ready for Gmail Batch/Insert UID.`);
+  } catch (e) {
+    showToast(`❌ ${e.message}`);
+  }
+}
+
+async function toggleQuoteBlankExcel(fileId) {
+  const p = policies.find(x => x.file_id === fileId);
+  if (!p) return;
+  const nextVal = !Boolean(p.quote_blank_excel);
+  try {
+    const resp = await fetch(`/api/case/${encodeURIComponent(fileId)}/quote-mode`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ session_id: sessionId, quote_blank_excel: nextVal })
+    });
+    const data = await resp.json();
+    if (!resp.ok || !data.ok) throw new Error(data.error || 'Failed toggling Quote mode');
+    p.quote_blank_excel = Boolean(data.quote_blank_excel);
+    if (data.mis_row) p.mis_row = data.mis_row;
+    if (data.validation) p.validation = data.validation;
+    renderAllPolicies();
+    showToast(
+      p.quote_blank_excel
+        ? '📝 Quote Mode ON: Policy No & Expiry will stay BLANK in Excel'
+        : '📝 Quote Mode OFF: Normal Policy No & Expiry in Excel'
+    );
+  } catch (e) {
+    showToast(`❌ ${e.message}`);
+  }
 }
 

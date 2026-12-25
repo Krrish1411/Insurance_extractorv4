@@ -811,7 +811,13 @@
       if (prod === "Health") {
         const memCount = Array.isArray(f.health_members) ? f.health_members.length : 0;
         const isFloater = memCount === 1 ? false : (memCount > 1 || (memCount === 0 && (sub.includes("family") || sub.includes("floater"))));
-        const subType = memCount === 1 ? "Family Individual" : (pm.insurance_sub_type || (isFloater ? "Family Floater" : "Family Individual"));
+        const isTravel = sub.includes("travel");
+        const defaultSub = isTravel
+          ? (isFloater ? "Floater" : "Individual")
+          : (isFloater ? "Family Floater" : "Family Individual");
+        const subType = memCount === 1
+          ? (isTravel ? "Individual" : "Family Individual")
+          : (pm.insurance_sub_type || defaultSub);
         if (sub.includes("travel")) {
           return {
             insuranceType: pm.insurance_type || "Travel Insurance",
@@ -1722,7 +1728,7 @@
     // User requirement: skip the first IDV DETAILS section (Vehicle Value) and fill ONLY TOTAL IDV / SA*
     const idvVal = (f.sub_product || "").toLowerCase().includes("tp") ? "0" : (f.sum_idv || "0");
     const rule = resolvePortalProductRule(activeCase);
-    const isHealthCase = f.prod === "Health" || (Array.isArray(f.health_members) && f.health_members.length > 0);
+    const isHealthCase = f.prod === "Health";
 
     if (isHealthCase) {
       const mAdded = await fillHealthMembersPage2(f);

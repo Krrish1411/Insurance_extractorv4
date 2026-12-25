@@ -431,6 +431,7 @@ def _case_payload(sid, rec):
         "agent_info": rec.get("agent_info"),
         "client_group_code": rec.get("client_group_code", ""),
         "unique_id": rec.get("unique_id", ""),
+        "quote_blank_excel": bool(rec.get("quote_blank_excel")),
         "completed": session_manager.is_case_completed(rec),
         "excel_row_num": rec.get("excel_row_num"),
         "attachment_folder": rec.get("attachment_folder", ""),
@@ -597,6 +598,29 @@ def update_health_members():
     rec["fields"]["health_members"] = cleaned
     return jsonify({"ok": True, "session_id": sid, "file_id": rec["file_id"], "health_members": cleaned})
 
+@case_bp.route("/api/case/<file_id>/quote-mode", methods=["POST", "OPTIONS"])
+def set_case_quote_mode(file_id):
+    if request.method == "OPTIONS":
+        return ("", 204)
+    body = request.get_json(force=True) or {}
+    sid = body.get("session_id")
+    if not sid:
+        sid, _ = session_manager.find_record(file_id=file_id)
+    if not sid:
+        return jsonify({"ok": False, "error": "Session not found"}), 404
+    enabled = bool(body.get("quote_blank_excel", False))
+    rec = session_manager.set_quote_mode(sid, file_id, enabled)
+    if not rec:
+        return jsonify({"ok": False, "error": "Case not found"}), 404
+    return jsonify({
+        "ok": True,
+        "file_id": file_id,
+        "quote_blank_excel": bool(rec.get("quote_blank_excel")),
+        "mis_row": rec.get("mis_row", []),
+        "validation": rec.get("validation", {}),
+    })
+
+
 @case_bp.route("/api/case/unique-id", methods=["POST", "OPTIONS"])
 def save_unique_id():
     if request.method == "OPTIONS":
@@ -606,6 +630,7 @@ def save_unique_id():
     policy_no = str(body.get("policy_no", "")).strip()
     file_id = body.get("file_id")
     session_id = body.get("session_id")
+    manual_entry = bool(body.get("manual_entry", False))
     if not unique_id:
         return jsonify({"ok": False, "error": "Missing unique_id"}), 400
 
@@ -616,10 +641,11 @@ def save_unique_id():
     if rec:
         sid = rec.get("session_id") or session_id
         cfg = get_excel_writer().get_settings()
-        # Update Automated Excel Col B if row already exists, OR auto-write full row if trigger == auto_on_complete
-        if rec.get("excel_row_num"):
-            excel_res = get_excel_writer().update_unique_id(unique_id, row_num=rec["excel_row_num"], session_id=sid)
-        elif cfg.get("excel_trigger") == "auto_on_complete":
+        quote_blank = bool(rec.get("quote_blank_excel"))
+        should_upsert = bool(rec.get("excel_row_num")) or cfg.get("excel_trigger") == "auto_on_complete" or (
+            manual_entry and cfg.get("excel_trigger") != "manual_only"
+        )
+        if should_upsert:
             excel_res = get_excel_writer().append_or_update_case(
                 rec["fields"],
                 policy_type=rec.get("policy_type", "Fresh"),
@@ -627,10 +653,13 @@ def save_unique_id():
                 unique_id=unique_id,
                 login_date=rec.get("mail_date", ""),
                 session_id=sid,
+                existing_row_num=rec.get("excel_row_num"),
+                quote_blank_excel=quote_blank,
             )
             if excel_res and excel_res.get("row_num"):
                 rec["excel_row_num"] = excel_res["row_num"]
-        elif policy_no:
+                session_manager.save_session(sid)
+        elif policy_no and not quote_blank:
             excel_res = get_excel_writer().update_unique_id(unique_id, policy_no=policy_no, session_id=sid)
 
         completed_seq = rec.get("case_seq", 1)
@@ -638,7 +667,7 @@ def save_unique_id():
         next_file_id = ""
         next_case_seq = None
         next_client_name = ""
-        if next_rec and next_rec.get("file_id") != rec.get("file_id") and not session_manager.is_case_completed(next_rec):
+        if not manual_entry and next_rec and next_rec.get("file_id") != rec.get("file_id") and not session_manager.is_case_completed(next_rec):
             next_file_id = next_rec["file_id"]
             next_case_seq = next_rec.get("case_seq")
             next_client_name = next_rec.get("fields", {}).get("client_name", "") or next_rec.get("filename", "")
@@ -652,9 +681,10 @@ def save_unique_id():
             "file_id": rec["file_id"],
             "completed_seq": completed_seq,
             "completed": True,
+            "excel_row_num": rec.get("excel_row_num"),
             "policy_no": rec["fields"].get("policy_no", ""),
             "unique_id": unique_id,
-            "reply_text": str(unique_id).strip(),
+            "reply_text": rec.get("reply_text") or str(unique_id).strip(),
             "next_active_file_id": next_file_id,
             "next_case_seq": next_case_seq,
             "next_client_name": next_client_name,

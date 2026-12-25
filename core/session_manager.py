@@ -90,12 +90,30 @@ class SessionManager:
             fields["comm_pre"] = comm
             fields["comm_rule"] = rule
 
+        # Sync portal_fuel (4W CNG -> Petrol in Excel, Petrol+CNG on portal)
+        sp_low = str(fields.get("sub_product") or "").lower()
+        fuel_val = str(fields.get("fuel") or "").strip()
+        if "4w" in sp_low and fuel_val.upper() == "CNG":
+            fields["fuel"] = "Petrol"
+            fields["portal_fuel"] = "Petrol+CNG"
+        elif fuel_val:
+            if not fields.get("portal_fuel") or fields.get("portal_fuel") == "Petrol+CNG":
+                fields["portal_fuel"] = fuel_val
+
+        # Sync Package NCB = "0" rule
+        if fields.get("prod") in ("Motor", "Commercial") and "package" in sp_low:
+            ncb_clean = str(fields.get("ncb") or "").strip()
+            if not ncb_clean or ncb_clean.lower() in ("no ncb", "nil", "na", "n/a", "none", "0", "0%"):
+                fields["ncb"] = "0"
+
+        quote_blank = bool(file_rec.get("quote_blank_excel"))
         file_rec["mis_row"] = build_mis_row(
             fields,
             policy_type=file_rec["policy_type"],
             agent_code=file_rec["tpa_code"],
             office_remark=fields.get("office_remark", ""),
             discount=fields.get("discount", ""),
+            quote_blank_excel=quote_blank,
         )
         val = validate_case(
             fields,
@@ -103,6 +121,7 @@ class SessionManager:
             policy_type=file_rec.get("policy_type", "Fresh"),
             mail_conflicts=file_rec.get("mail_conflicts", []),
             has_mail=bool(file_rec.get("mail_subject") or file_rec.get("mail_body") or file_rec.get("mail_parsed")),
+            quote_blank_excel=quote_blank,
         )
         if file_rec.get("accept_co_diff"):
             val["errors"] = [e for e in (val.get("errors") or []) if not str(e).startswith("COMM PRE MISMATCH")]
@@ -439,6 +458,88 @@ class SessionManager:
             return True
         return False
 
+    @staticmethod
+    def _infer_prod_from_sub_product(sub_product):
+        sp = str(sub_product or "").strip()
+        if sp.startswith("CV"):
+            return "Commercial"
+        if sp.startswith("Health"):
+            return "Health"
+        if sp.startswith("SME"):
+            return "SME"
+        if sp.startswith("Motor"):
+            return "Motor"
+        return ""
+
+    def _align_category_fields(self, file_rec, changed_field):
+        fields = file_rec.setdefault("fields", {})
+        raw = file_rec.get("raw_data") or {}
+        mp = file_rec.get("mail_parsed") or {}
+
+        if changed_field == "sub_product":
+            inferred_prod = self._infer_prod_from_sub_product(fields.get("sub_product"))
+            if inferred_prod and fields.get("prod") != inferred_prod:
+                fields["prod"] = inferred_prod
+
+        elif changed_field == "prod":
+            cur_prod = str(fields.get("prod") or "").strip()
+            cur_sub = str(fields.get("sub_product") or "").strip()
+            sub_owner = self._infer_prod_from_sub_product(cur_sub)
+            if cur_prod and sub_owner and sub_owner != cur_prod:
+                fields["sub_product"] = ""
+
+        if changed_field in ("prod", "sub_product"):
+            pm = file_rec.get("portal_mapping")
+            if isinstance(pm, dict):
+                for k in ("insurance_type", "insurance_sub_type", "product_name"):
+                    pm.pop(k, None)
+
+        if changed_field in ("prod", "sub_product", "od", "tp"):
+            fields.pop("od_tp_saod_conflict", None)
+
+        cur_prod = str(fields.get("prod") or "").strip()
+        cur_sub_low = str(fields.get("sub_product") or "").strip().lower()
+
+        if cur_prod != "Health":
+            hm = fields.get("health_members")
+            if isinstance(hm, list) and len(hm) > 0:
+                file_rec["_stashed_health_members"] = hm
+                fields["health_members"] = []
+        else:
+            hm = fields.get("health_members")
+            if (not isinstance(hm, list) or len(hm) == 0) and file_rec.get("_stashed_health_members"):
+                fields["health_members"] = list(file_rec["_stashed_health_members"])
+
+        if cur_prod in ("Motor", "Commercial"):
+            if not str(fields.get("discount") or "").strip() and mp.get("discount"):
+                fields["discount"] = mp["discount"]
+            if not str(fields.get("ncb") or "").strip() and mp.get("ncb_hint"):
+                fields["ncb"] = mp["ncb_hint"]
+        elif cur_prod == "Health":
+            if not str(fields.get("age") or "").strip() and mp.get("age_hint"):
+                fields["age"] = mp["age_hint"]
+
+        if changed_field == "sub_product":
+            if "sa tp" in cur_sub_low or "liability" in cur_sub_low or "tp only" in cur_sub_low:
+                fields["sum_idv"] = "0"
+            elif str(fields.get("sum_idv") or "").strip() in ("", "0"):
+                raw_idv = str(raw.get("sum_idv") or "").strip()
+                if raw_idv and raw_idv != "0":
+                    fields["sum_idv"] = raw_idv
+
+        if changed_field == "fuel":
+            fields["portal_fuel"] = str(fields.get("fuel") or "").strip()
+
+    def set_quote_mode(self, session_id, file_id, enabled):
+        session = self.get_or_create_session(session_id)
+        if file_id not in session["files"]:
+            return None
+        file_rec = session["files"][file_id]
+        file_rec["quote_blank_excel"] = bool(enabled)
+        res = self._recompute_record(file_rec, recalc_comm=False)
+        self._persist_session_log(session_id, "quote_mode_set", {"file_id": file_id, "quote_blank_excel": bool(enabled)})
+        return res
+
     def update_field(self, session_id, file_id, field, value):
         session = self.get_or_create_session(session_id)
         if file_id not in session["files"]:
@@ -467,6 +568,7 @@ class SessionManager:
             if field in file_rec["edits"]:
                 del file_rec["edits"][field]
 
+        self._align_category_fields(file_rec, field)
         recalc = field in ("sub_product", "prod", "od", "tp", "net_amount", "ins_com")
         res = self._recompute_record(file_rec, recalc_comm=recalc)
         self._persist_session_log(session_id, "field_updated", {"file_id": file_id, "field": field, "old": orig_val, "new": value})
@@ -538,7 +640,8 @@ class SessionManager:
         if field in file_rec["edits"]:
             del file_rec["edits"][field]
 
-        res = self._recompute_record(file_rec, recalc_comm=(field in ("sub_product", "prod", "od", "tp", "net_amount")))
+        self._align_category_fields(file_rec, field)
+        res = self._recompute_record(file_rec, recalc_comm=(field in ("sub_product", "prod", "od", "tp", "net_amount", "ins_com")))
         self._persist_session_log(session_id, "field_reset", {"file_id": file_id, "field": field, "restored": orig_val})
         return res
 

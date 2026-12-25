@@ -609,25 +609,32 @@ async function syncFieldBackend(fileId, key, val) {
     if (p) {
       p.mis_row = updatedRec.mis_row;
       p.validation = updatedRec.validation;
+      if (updatedRec.quote_blank_excel !== undefined) p.quote_blank_excel = Boolean(updatedRec.quote_blank_excel);
       if (updatedRec.fields) {
-        if (updatedRec.fields.portal_make !== undefined) p.fields.portal_make = updatedRec.fields.portal_make;
-        if (updatedRec.fields.portal_model !== undefined) p.fields.portal_model = updatedRec.fields.portal_model;
+        p.fields = { ...p.fields, ...updatedRec.fields };
       }
-      if (updatedRec.portal_mapping) p.portal_mapping = updatedRec.portal_mapping;
-      if (updatedRec.fields && updatedRec.fields.comm_pre !== undefined && p.fields.comm_pre !== updatedRec.fields.comm_pre) {
-        p.fields.comm_pre = updatedRec.fields.comm_pre;
-        p.fields.comm_rule = updatedRec.fields.comm_rule;
-        const commInp = document.getElementById(`input-${fileId}-comm_pre`);
-        if (commInp) commInp.value = p.fields.comm_pre || '';
+      if (updatedRec.portal_mapping !== undefined) p.portal_mapping = updatedRec.portal_mapping || {};
+      const commInp = document.getElementById(`input-${fileId}-comm_pre`);
+      if (commInp && p.fields.comm_pre !== undefined) commInp.value = p.fields.comm_pre || '';
+
+      if (key === 'prod' || key === 'sub_product' || key === 'payment_mode') {
+        if (typeof refreshStructuralCardDom === 'function') refreshStructuralCardDom(p);
+      } else {
+        ['ncb', 'sum_idv'].forEach(sk => {
+          const el = document.getElementById(`input-${fileId}-${sk}`);
+          if (el && document.activeElement !== el && p.fields[sk] !== undefined) {
+            el.value = p.fields[sk] || '';
+          }
+        });
+        const prevEl = document.getElementById(`preview-${fileId}`);
+        if (prevEl) prevEl.innerHTML = renderRowPreview(p);
+        const valEl = document.getElementById(`val-banner-${fileId}`);
+        if (valEl) valEl.innerHTML = renderValidationBanner(p);
+        if (typeof refreshCoBadgeAndCell === 'function') refreshCoBadgeAndCell(p);
+        refreshPortalUiForCard(fileId);
+        if (typeof updateDashboardMetrics === 'function') updateDashboardMetrics();
+        if (typeof renderProSidebars === 'function') renderProSidebars();
       }
-      const prevEl = document.getElementById(`preview-${fileId}`);
-      if (prevEl) prevEl.innerHTML = renderRowPreview(p);
-      const valEl = document.getElementById(`val-banner-${fileId}`);
-      if (valEl) valEl.innerHTML = renderValidationBanner(p);
-      if (typeof refreshCoBadgeAndCell === 'function') refreshCoBadgeAndCell(p);
-      refreshPortalUiForCard(fileId);
-      if (typeof updateDashboardMetrics === 'function') updateDashboardMetrics();
-      if (typeof renderProSidebars === 'function') renderProSidebars();
     }
   } catch (e) {
     console.error("Field sync error:", e);
@@ -829,8 +836,8 @@ function recomputeLocalMisRow(p) {
     idv,                        // AG SUM INS// IDV
     "",                         // AH Agent Remark
     f.office_remark || "",      // AI Office Remark
-    f.expiry || "",             // AJ POL. EXP DATE
-    f.policy_no || "",          // AK POLICY NO
+    p.quote_blank_excel ? "" : (f.expiry || ""),      // AJ POL. EXP DATE
+    p.quote_blank_excel ? "" : (f.policy_no || ""),   // AK POLICY NO
     f.intermediary || ""        // AL AGENCY NAME
   ];
 }

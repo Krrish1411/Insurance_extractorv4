@@ -2,6 +2,12 @@
 
 *(Keep only the latest 10 entries; newest at top.)*
 
+## 2026-12-25 — Category-Switch Interconnectivity, Package IDV=0 Warning, Quote Mode & Manual UID
+- **Category-Switch Interconnectivity (`core/session_manager.py`, `static/js/card_renderer.js`, `static/js/workstation.js`, `static/js/api.js`, `extension/mineinsu_content.js`):** Added `_align_category_fields()` + `refreshStructuralCardDom()` so switching `Health ↔ Motor ↔ Commercial ↔ SME` cleanly switches `Age (Max Age) ↔ Discount % (Manual)`, hides/stashes `health_members`, restores skipped `mail_parsed` hints (`discount`/`ncb`/`age`), clears stale `portal_mapping` & `od_tp_saod_conflict`, syncs `portal_fuel` & Package `NCB=0`, and locks Extension Page 2 Health detection strictly to `f.prod === "Health"`.
+- **Package `IDV = 0` Warning (`core/validator.py`):** Added yellow warning (`"Package policy has IDV = 0 — please verify IDV"`) for Motor/CV/SME Package & Bundled policies when `IDV = 0`, while keeping blank Motor IDV as Error and `SA TP` `IDV = 0` clean.
+- **Renewal Quote Mode & Manual Unique ID (`core/mis_builder.py`, `core/excel_writer.py`, `routes/case_routes.py`, `routes/excel_routes.py`, `static/js/card_renderer.js`, `static/js/api.js`):** Added `📝 Quote Mode` (keeps Excel `Col AJ` Expiry & `Col AK` Policy No blank while allowing temp Portal values) and inline `Manual UID...` + `Save UID` button on cards (auto-upserts Master Excel row via `row_num` → `Unique ID` → `Policy No` with zero duplicates, and immediately feeds Gmail `Batch IDs` & `Insert Unique ID`).
+- **Verification:** `SYNTAX_OK`, `INTERCONNECTIVITY_QUOTE_UID_ALL_PASS`, `test_system.py` (11/11 PASS), `test_accuracy.py` (12/12 PASS), **`CACHED_PDFS_CHECKED=122 | DIFF_COUNT=0`**.
+
 ## 2026-12-22 — Surgical Non-Rule Fixes, Day-End Verifier UI & `dec15_plus` Benchmark
 - **Excel Lock & Atomic Save (`core/excel_writer.py`):** Wrapped `append_or_update_case()`, `sync_cases()`, and `update_unique_id()` in `with self._file_lock:`, switched `_atomic_save()` to PID+TID unique temp filenames, and wired `log_error()`.
 - **GST Multiplier & Error Logger (`extract_policy_v2.py`, `core/session_manager.py`):** Wired `_detect_gst_multiplier(text)` into `reconcile_premiums()` fallbacks (preserving Health & Zuno/Liberty guards) and wired `log_error()` into operational error handlers.
