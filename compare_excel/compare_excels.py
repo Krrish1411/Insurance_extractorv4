@@ -15,6 +15,11 @@ from openpyxl.styles import Font, PatternFill
 
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+REPO_ROOT = os.path.dirname(BASE_DIR)
+if REPO_ROOT not in sys.path:
+    sys.path.insert(0, REPO_ROOT)
+from core.day_end_verifier import parse_html_xls
+
 OLD_DIR = os.path.join(BASE_DIR, "old")
 NEW_DIR = os.path.join(BASE_DIR, "new")
 REPORTS_DIR = os.path.join(BASE_DIR, "reports")
@@ -52,32 +57,82 @@ def _col_letter(idx_1based):
     return res
 
 
+def _discover_excels(folder, skip_reports=False):
+    skip_prefixes = ("~$", "COMPARE_REPORT_") if skip_reports else ("~$",)
+    files = glob.glob(os.path.join(folder, "*.xlsx")) + glob.glob(os.path.join(folder, "*.xls"))
+    return sorted(
+        [p for p in files if not os.path.basename(p).startswith(skip_prefixes)],
+        key=os.path.getmtime,
+    )
+
+
 def _find_two_excels():
-    """Auto-discover Old and New Excel files from old/ & new/ or compare_excel/."""
-    old_cands = sorted(
-        [p for p in glob.glob(os.path.join(OLD_DIR, "*.xlsx")) if not os.path.basename(p).startswith("~$")],
-        key=os.path.getmtime,
-    )
-    new_cands = sorted(
-        [p for p in glob.glob(os.path.join(NEW_DIR, "*.xlsx")) if not os.path.basename(p).startswith("~$")],
-        key=os.path.getmtime,
-    )
+    """Auto-discover Old and New Excel files (.xlsx or HTML .xls) from old/ & new/ or compare_excel/."""
+    old_cands = _discover_excels(OLD_DIR)
+    new_cands = _discover_excels(NEW_DIR)
     if old_cands and new_cands:
         return old_cands[-1], new_cands[-1]
 
-    direct = sorted(
-        [
-            p for p in glob.glob(os.path.join(BASE_DIR, "*.xlsx"))
-            if not os.path.basename(p).startswith(("~$", "COMPARE_REPORT_"))
-        ],
-        key=os.path.getmtime,
-    )
+    direct = _discover_excels(BASE_DIR, skip_reports=True)
     if len(direct) >= 2:
         return direct[0], direct[1]
     return None, None
 
 
+def _pick_dict_val(row_dict, candidates, exclude_terms=()):
+    for cand in candidates:
+        c_low = cand.lower()
+        for k, v in row_dict.items():
+            kl = str(k).lower()
+            if exclude_terms and any(ex in kl for ex in exclude_terms):
+                continue
+            if c_low in kl and str(v or "").strip():
+                return _norm_cell(v)
+    return ""
+
+
 def _load_sheet_rows(wb_path, sheet_name=None):
+    if wb_path.lower().endswith(".xls"):
+        rows = parse_html_xls(wb_path)
+        if not rows:
+            return "HTML_XLS", [], []
+        headers = list(rows[0].keys())
+        records = []
+        for r_idx, row_dict in enumerate(rows, start=2):
+            vals = [row_dict.get(h, "") for h in headers]
+            if not any(v is not None and str(v).strip() != "" for v in vals):
+                continue
+            uid = _pick_dict_val(row_dict, ("unique id", "unique_id", "uid", "control no", "inward id"))
+            if not uid and len(vals) > 1:
+                cand_uid = _norm_cell(vals[1])
+                if cand_uid.isdigit():
+                    uid = cand_uid
+            pol = _pick_dict_val(
+                row_dict,
+                ("policy no", "policy_no", "pol no", "policy number", "pol. no"),
+                exclude_terms=("type", "expiry", "start", "issue", "date"),
+            )
+            if not pol and len(vals) > 36:
+                pol = _norm_cell(vals[36])
+            client = _pick_dict_val(row_dict, ("client", "insured"))
+            if not client and len(vals) > 7:
+                client = _norm_cell(vals[7])
+            if uid and uid.isdigit():
+                key = f"UID:{uid}"
+            elif pol:
+                key = f"POL:{pol.upper()}"
+            else:
+                key = f"ROW:{r_idx}"
+            records.append({
+                "row_num": r_idx,
+                "key": key,
+                "uid": uid,
+                "pol": pol,
+                "client": client,
+                "vals": vals,
+            })
+        return "HTML_XLS", headers, records
+
     wb = openpyxl.load_workbook(wb_path, data_only=True, read_only=True)
     sname = sheet_name if (sheet_name and sheet_name in wb.sheetnames) else ("MIS" if "MIS" in wb.sheetnames else wb.sheetnames[0])
     ws = wb[sname]

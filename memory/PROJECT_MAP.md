@@ -38,8 +38,7 @@ insurance_extractor_v4_beta/
 │   ├── runtime.py              # Shared paths, path-jail guard, safe ZIP unpack, temp cleanup
 │   ├── session_db.py           # Built-in SQLite WAL store for crash-proof session & duplicate lookup
 │   ├── session_manager.py      # Manages #1/#2 cases, edit diffs, ZIP export & session logs
-│   ├── validator.py            # Accuracy checks (OD+TP=Net, CO==COMM PRE, dates, 4W missing mail query)
-│   └── insurers/               # Dedicated company modules (bajaj, godigit, tata_aig, hdfc_icici, others)
+│   └── validator.py            # Accuracy checks (OD+TP=Net, CO==COMM PRE, dates, 4W missing mail query)
 ├── static/
 │   ├── css/workstation.css     # Dark workstation styles (Classic & Pro 3-Col layouts)
 │   └── js/

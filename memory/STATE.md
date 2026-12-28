@@ -10,7 +10,7 @@
 ## Active Roadmap
 
 ### Phase 1: Stability, Dec 2026 IRDAI Format Support & Daily Reliability (Current)
-- ✅ Modular architecture (`app.py`, `routes/`, `core/`, `core/insurers/`, `static/js/`, `extension/gmail/audit.js`) — verified **0 diff across 180 cached PDFs**.
+- ✅ Modular architecture (`app.py`, `routes/`, `core/`, `static/js/`, `extension/gmail/audit.js`) — verified **0 diff across 180 cached PDFs**.
 - ✅ Security & privacy locks (`127.0.0.1` bind, CORS allowlist + CSRF guard, Downloads path jail, offline fonts).
 - ✅ Extension fixes (`chrome.storage.session` sleep resilience, bounded download IDs, live numeric `amountGuardMaxDiff` fix, Page 3 byte cleanup).
 - ✅ Lightweight speed upgrades (1-pass `pdftotext -bbox-layout` cut 180-PDF run from `24.14s` → `21.19s` with **0 diffs**, `workbook_info` mtime cache, `core/session_db.py` SQLite WAL store, blob URL cleanup).
@@ -25,11 +25,12 @@
 - ✅ **Phase 4 Foundation Complete:** Added `core/day_end_verifier.py` (stdlib HTML `.xls` parser + 5-bucket reconciliation).
 - ✅ **Phase 5 Queue Ready:** Generated `data/dec15_benchmark_queue.json` (**140 Dec 15+ items**, skipped Row 391 — duplicate/invalid entry). Ready to download real post-Dec 15 PDFs for dual-format parser updates.
 - ✅ **Privacy & PII Hygiene (Phase 1 Cleanup):** Externalized Go Digit & Bajaj partner overrides to gitignored `data/intermediary_overrides.json`, scrubbed real names/phones/emails/policy IDs from code, tests, and memory files (local commit `f95dded`).
-- ✅ **Error-Logging & Bare-Except Cleanup (Phase 2 Cleanup):** Corrected 5 copy-pasted error log labels in `core/session_manager.py`, wired `log_error()` in `extract_policy_v2.extract_text()`, and replaced all 3 bare `except:` blocks with `except (ValueError, TypeError):` (local commit only until Phase 3).
+- ✅ **Error-Logging & Bare-Except Cleanup (Phase 2 Cleanup):** Corrected 5 copy-pasted error log labels in `core/session_manager.py`, wired `log_error()` in `extract_policy_v2.extract_text()`, and replaced all 3 bare `except:` blocks with `except (ValueError, TypeError):` (local commit `2b9f7b8`).
+- ✅ **Comparator `.xls` Support & Dead Stub Cleanup (Phase 3 Cleanup):** Added `parse_html_xls` `.xls` loading and discovery to `compare_excel/compare_excels.py`, removed unused `core/insurers/` placeholder stubs, verified **333/333 cached PDFs (`DIFF_COUNT=0`)**, and pushed all 3 cleanup commits to `origin main`.
 - ✅ **Surgical Non-Rule Pass Complete:** Wired `_file_lock` + PID/TID atomic save, `_detect_gst_multiplier()`, `log_error()`, hardened 3-Way Day-End Verifier UI (`/api/day-end-verify`), and `dec15_plus` Benchmark mode (**122/122 cached PDFs, `DIFF_COUNT=0`**).
 - ✅ **Interconnectivity, Package IDV=0 Warning & Renewal Quote / Manual UID Complete:** Full category-switch cascade (`Age ↔ Discount`, `health_members` stash/hide, `portal_mapping` reset, `mail_parsed` backfill), Package `IDV=0` yellow warning, `📝 Quote Mode` (blank Excel Pol/Exp), and inline `Save UID` (1-step Master Excel + Gmail Batch/Insert sync).
 - ✅ Clean code + extension backed up to private GitHub repo.
-- ⏳ **Pending Real PDFs:** Update insurer regexes in `extract_policy_v2.py` & `core/insurers/` once the user provides actual post-Dec 15, 2026 PDFs from **Tata AIG** (new 4-section layout + CIS pages), **Bajaj General** (`Section 4` left / `1-3` right), and **Go Digit**.
+- ⏳ **Pending Real PDFs:** Update insurer regexes in `extract_policy_v2.py` once the user provides actual post-Dec 15, 2026 PDFs from **Tata AIG** (new 4-section layout + CIS pages), **Bajaj General** (`Section 4` left / `1-3` right), and **Go Digit**.
 
 ### Phase 2: Browser Verification & Portal Polish
 - Verify Gmail single-attachment download live on real single-PDF emails after Chrome extension reload.
