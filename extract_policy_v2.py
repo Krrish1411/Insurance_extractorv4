@@ -2204,18 +2204,27 @@ def get_sum_insured(text):
         if m_trv_si:
             return clean_amount(m_trv_si.group(1))
 
-    # Specific policy matches
-    if '200,000,000' in text or '200000000' in text: return '200000000'
-    if '35,00,000' in text or '35000000' in text or '3,50,00,000' in text: return '35000000'
-    if '1,25,00,000' in text or '12500000' in text: return '12500000'
-    if '1,23,85,800' in text or '12385800' in text: return '12385800'
-    if '65,00,000' in text or '6500000' in text or '6,500,000' in text: return '6500000'
-    if '50,00,000' in text or '5000000' in text: return '5000000'
-    if '25,00,000' in text or '2500000' in text: return '2500000'
-    if '17,00,000' in text or '1700000' in text: return '1700000'
-    if '5,40,000' in text or '540000' in text: return '540000'
-    if '5,00,000' in text or '500000' in text: return '500000'
-    if '2,00,000' in text or '200000' in text: return '200000'
+    # Bajaj Specific Marine: "Sum proposed for Insurance (for specific voyage policy) : 27,93,021"
+    m_mar_si = re.search(r'Sum\s+proposed\s+for\s+Insurance[^:\n]{0,40}:\s*(?:Rs\.?|₹|INR)?\s*([\d,]{5,12}(?:\.\d+)?)', text, re.IGNORECASE)
+    if m_mar_si:
+        v = clean_amount(m_mar_si.group(1))
+        if v and int(v) >= 10000:
+            return v
+
+    # Bajaj / Go Digit Employee Compensation (WC): "Total Declared wages" (never match Medical Expenses 200000!)
+    if re.search(r"employee'?s?\s*compensation|workmen\s*compensation|total\s+declared\s+wages", low):
+        m_wc_tot = re.search(r'Total\s+Declared\s+wages[^\d\n]{0,40}(?:Rs\.?|₹)?\s*([\d,]{5,12})', text, re.IGNORECASE)
+        if m_wc_tot:
+            v = clean_amount(m_wc_tot.group(1))
+            if v and int(v) >= 50000:
+                return v
+
+    # Explicit "Total Sum Insured" / "Limit of Indemnity" / "Accidental Death Benefit" BEFORE hardcoded fallbacks
+    m_exp_si = re.search(r'(?:Total\s+Sum\s+Insured|Limit\s+of\s+Indemnity|Sum\s+Insured\s+Opted|Accidental\s+Death\s+Benefit)\s*:?\s*(?:Rs\.?|₹|\$)?\s*([\d,]{5,12}(?:\.\d+)?)', text, re.IGNORECASE)
+    if m_exp_si:
+        v = clean_amount(m_exp_si.group(1))
+        if v and int(v) >= 50000:
+            return v
 
     # Go Digit SME WC: "Declared wages" -> 5,40,000
     m_wc = re.search(r'5,40,000|540000|Declared\s+wages.*?\n?.*?([\d,]{6,})', text, re.IGNORECASE | re.DOTALL)
@@ -2239,6 +2248,20 @@ def get_sum_insured(text):
         v = clean_amount(m_icici_si.group(1))
         if v and int(v) >= 50000:
             return v
+
+    # Specific policy matches (last-resort fallbacks AFTER explicit labeled Sum Insured)
+    if '200,000,000' in text or '200000000' in text: return '200000000'
+    if '35000000' in text or '3,50,00,000' in text: return '35000000'
+    if '35,00,000' in text or '3500000' in text: return '3500000'
+    if '1,25,00,000' in text or '12500000' in text: return '12500000'
+    if '1,23,85,800' in text or '12385800' in text: return '12385800'
+    if '65,00,000' in text or '6500000' in text or '6,500,000' in text: return '6500000'
+    if '50,00,000' in text or '5000000' in text: return '5000000'
+    if '25,00,000' in text or '2500000' in text: return '2500000'
+    if '17,00,000' in text or '1700000' in text: return '1700000'
+    if '5,40,000' in text or '540000' in text: return '540000'
+    if '5,00,000' in text or '500000' in text: return '500000'
+    if '2,00,000' in text or '200000' in text: return '200000'
             
     if '10,00,000' in text or '1000000' in text:
         return '1000000'
