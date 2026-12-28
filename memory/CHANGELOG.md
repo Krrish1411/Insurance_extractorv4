@@ -2,6 +2,11 @@
 
 *(Keep only the latest 10 entries; newest at top.)*
 
+## 2026-12-28 (23) — P10.5 Phase 3: Liberty/Magma/Bajaj/Digit/HDFC Vehicle Gaps, Total IDV & Final Push
+- **Liberty (`extract_policy_v2.py`):** Allowed 2–3 line wrapped registration numbers in `get_reg()` (`13512` → `GJ01HU4605`), stripped `HATCH BACK` wrap noise on final Liberty model (`13465` → `SWIFT`), and added a post-`_clean_mm` `MARUTI/CELERIO` fallback (`13512` → `MARUTI` / `CELERIO`).
+- **Magma, Bajaj, Go Digit & HDFC (`extract_policy_v2.py`):** Added Magma `Vehicle Make/Model` next-line model + `Vehicle Registration Date` year ignoring `IRDA` lines (`13598` → `CRETA` / `2022`), Bajaj 2W `NCB% CC/KW ...` row (`13113`), HDFC `Cubic Capacity` (`13126`), and Go Digit 2W `Variant (Sub-` / watermark-tolerant `Model/Vehicle` (`13103` → `CT100`, `13470` → `CB SHINE`).
+- **Total IDV (`extract_policy_v2.py`):** Updated USGI CV `ACCESSORIES ACCESSORIES KIT` to return the rightmost total (`13433` → `4220000`), required 2+ currency amounts on Zuno `Year`/`st` row (`13514` → `202986`), and added Go Digit vertical component sum (`13459` → `631926`).
+
 ## 2026-12-28 (22) — P10.5 Phase 2: USGI NCB/CNG, Bajaj 2W Fuel, Chola/ICICI Expiry & Health Age
 - **USGI NCB & Fuel (`extract_policy_v2.py`):** Added Nominee/NCB% row (`13735` → `45`), OD-ratio NCB fallback (`13330` `934/3734` → `25`), and explicit `m_us_cng` (`13735` extracts `CNG` → `portal_fuel='Petrol+CNG'`, keeping existing 4W CNG business rule intact).
 - **Bajaj 2W Fuel/CC (`extract_policy_v2.py`):** Added `\b` boundary to `m_trans` fuel regex (stopped `2010\nElectrical` leak on `13113`, restoring `cc='109'`) and added safe 50–500 CC Petrol guard for ICE Bajaj 2W (`13113` → `Petrol`).
@@ -40,7 +45,3 @@
 ## 2026-12-28 (14) — Phase 02 (Wave A): Tata AIG 2026 Redesign
 - **Vehicle Fields (`extract_policy_v2.py`):** Added colon-separated `Make/Model/Variant:`, `Mfg Year:`, and `CC/ KW:` lookups under Tata AIG in `get_vehicle()` while preserving pre-15-Dec patterns.
 - **Swapped Sections (`extract_policy_v2.py`):** Added mid-Dec 2026 Tata AIG handler in `get_premiums()` mapping `Total Liability Premium (A) + Total Legal Liability Premium (B)` → `tp` and `Total Own Damage Premium (D)` → `od`.
-
-## 2026-12-28 (13) — Phase 01 (Wave A): Go Digit Name, Mfg Year & Offset OD/TP
-- **Go Digit Name Guard (`extract_policy_v2.py`):** Added left-column `m_dg_lr` regex in `get_name()` to capture insured name before `Partner Name` / second `Name` column on 2-column rows.
-- **Go Digit Mfg Year & OD (`extract_policy_v2.py`):** Added `Year of Manufacture` regex in `get_vehicle()` and broadened `Own Damage Premium` fallback regex in `get_premiums()` to handle `` ` `` / `₹` / `Rs.` glyph variants without matching `Basic` or `Total` lines.

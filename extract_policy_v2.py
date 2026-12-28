@@ -1176,8 +1176,8 @@ def get_reg(text):
     for m in re.finditer(r'\b([A-Z]{2}[-\s]?\d{2}[-\s]?[A-Z]{1,3}[-\s]?\d{4})\b(?!\s*/\s*\d{2}-\d{2}-)', t_norm):
         return re.sub(r'\s+|-', '', m.group(1)).upper()
 
-    # Wrapped 2-line reg (Liberty "GJ 01 HU 2017/28-12- ... \n 4605", Shriram "GJ - 01 - DT - ... \n 8206")
-    for m_sr_reg in re.finditer(r'\b([A-Z]{2}\s*[-–]?\s*\d{2}\s*[-–]?\s*[A-Z]{1,3})(\s*[-–])?(?:\s+\d{4}/\d{2}-\d{2}-(?:\d{4})?)?[^\n]*\n\s*(\d{4})\b', t_norm):
+    # Wrapped 2- or 3-line reg (Liberty "GJ 01 HU 2017/28-12- ... \n ...\n 4605", Shriram "GJ - 01 - DT - ... \n 8206")
+    for m_sr_reg in re.finditer(r'\b([A-Z]{2}\s*[-–]?\s*\d{2}\s*[-–]?\s*[A-Z]{1,3})(\s*[-–])?(?:\s+\d{4}/\d{2}-\d{2}-(?:\d{4})?)?[^\n]*\n(?:[^\n]*\n)?\s*(\d{4})\b', t_norm):
         tail4 = m_sr_reg.group(3)
         has_prefix = bool(m_sr_reg.group(2)) or bool(re.search(r'\d{4}/\d{2}-\d{2}-', m_sr_reg.group(0))) or bool(re.search(r'reg(?:istration)?', t_norm[max(0, m_sr_reg.start() - 30):m_sr_reg.start()], re.I))
         if re.match(r'^20\d{2}$', tail4) and not has_prefix:
@@ -1582,14 +1582,21 @@ def get_vehicle(text, company, pages=None):
                 model = cand_mg
         if model != PENDING:
             model = re.sub(r'^HYUNDAI\s+MOTOR\s+INDIA(?:\s+LTD\.?)?\s*', '', model, flags=re.I).strip() or PENDING
+        m_mg_after_lbl = re.search(r'Vehicle\s+Make/Model\s*\n\s*(?:LTD\.?\s+)?([A-Z][A-Z0-9\s\.\-\(\)]{2,30})', text, re.IGNORECASE)
+        if m_mg_after_lbl and (model == PENDING or any(w in model.upper() for w in ('INDIA', 'LTD'))):
+            model = m_mg_after_lbl.group(1).strip().upper()
         m_mg_cc = re.search(r'(?:\*?CC/GVW|CUBIC\s+CAPACITY)[^\d\n]{0,15}(\d{3,5})\b', text, re.IGNORECASE)
         if m_mg_cc and cc == PENDING:
             cc = m_mg_cc.group(1)
+        m_mg_reg_yr = re.search(r'Vehicle\s+Registration\s+Date\s+\d{2}/\d{2}/(20\d{2})', text, re.IGNORECASE)
+        if m_mg_reg_yr and mfg == PENDING:
+            mfg = m_mg_reg_yr.group(1)
         m_mg_yr = re.search(r'Year\s+of\s+Manufacture[^\n]*\n[^\n]*?\b\d{2}/(20[0-2]\d)\b', text, re.IGNORECASE)
         if not m_mg_yr:
-            m_mg_yr = re.search(r'\b\d{2}/(20[0-2]\d)\b|Vehicle\s+Registration\s+Date\s+\d{2}/\d{2}/(20\d{2})', text, re.IGNORECASE)
+            _mg_no_irda = "\n".join(ln for ln in text.splitlines() if 'IRDA' not in ln.upper())
+            m_mg_yr = re.search(r'\b\d{2}/(20[0-2]\d)\b', _mg_no_irda, re.IGNORECASE)
         if m_mg_yr and mfg == PENDING:
-            _cand_yr = m_mg_yr.group(1) or (m_mg_yr.group(2) if m_mg_yr.lastindex and m_mg_yr.lastindex >= 2 else None) or PENDING
+            _cand_yr = m_mg_yr.group(1) or PENDING
             # Avoid picking current policy year (e.g. 2026) when an earlier valid mfg year appears in vehicle block
             if _cand_yr == '2026':
                 _earlier = [y for y in re.findall(r'\b(199\d|20[01]\d|202[0-5])\b', text[:2500])]
@@ -1607,9 +1614,12 @@ def get_vehicle(text, company, pages=None):
             if make == PENDING: make = m_lb_mm.group(1).strip().upper()
             if model == PENDING:
                 # Handle interleaved body-type wrap noise like "SWIF HATCH BACK T" -> "SWIFT"
-                lb_raw = re.sub(r'\s+(?:HATCH\s*BACK|SEDAN|SALOON|SUV|MUV|MPV)\s+', '', m_lb_mm.group(2).strip(), flags=re.I)
+                lb_raw = re.sub(r'\s*HATCH\s*BACK\s*', '', m_lb_mm.group(2).strip(), flags=re.I)
+                lb_raw = re.sub(r'\s+(?:SEDAN|SALOON|SUV|MUV|MPV)\s+', '', lb_raw, flags=re.I)
                 lb_mod = re.sub(r'\s+(?:HATCH\s*BACK|SEDAN|SALOON|SUV|MUV|MPV)\b.*$', '', lb_raw, flags=re.I).strip().upper()
                 if lb_mod: model = lb_mod
+        if model != PENDING:
+            model = re.sub(r'\s*HATCH\s*BACK\s*', '', model, flags=re.I).strip() or PENDING
         m_lb_yr = re.search(r'\b(20[0-2]\d|19[5-9]\d)/\d{2}-\d{2}-\d{4}\b', l_txt)
         if m_lb_yr and mfg == PENDING:
             mfg = m_lb_yr.group(1)
@@ -2291,6 +2301,33 @@ def get_vehicle(text, company, pages=None):
 
     make = _clean_mm(make)
     model = _clean_mm(model, allow_numeric=('sbi' in comp_lower))
+    # Liberty fallback after _clean_mm: if geometry block produced junk wiped to Pending, recover "MARUTI/CELERIO ZXI" (13512)
+    if 'liberty' in comp_lower and (make == PENDING or model == PENDING):
+        _lb_fb_txt = text.replace('\xad', '-')
+        _m_lb_fb = re.search(r'\b(MARUTI(?:\s+SUZUKI)?|HYUNDAI|HONDA|TATA|MAHINDRA|KIA|TOYOTA|TVS|BAJAJ|HERO|SUZUKI|FORD|RENAULT)\s*/\s*([A-Z0-9][A-Z0-9\s\-]{1,25}?)(?:\s{2,}|\n|/|$)', _lb_fb_txt, re.IGNORECASE)
+        if _m_lb_fb:
+            if make == PENDING: make = _m_lb_fb.group(1).strip().upper()
+            if model == PENDING:
+                _lb_r = re.sub(r'\s*HATCH\s*BACK\s*', '', _m_lb_fb.group(2).strip(), flags=re.I)
+                _lb_r = re.sub(r'\s+(?:SEDAN|SALOON|SUV|MUV|MPV)\b.*$', '', _lb_r, flags=re.I).strip().upper()
+                if _lb_r: model = _lb_r
+    # Bajaj 2W row: "NCB % CC/KW Seating Capacity Year Of Manufacturing\n -50 109 2 2010" (13113)
+    if 'bajaj' in comp_lower:
+        m_bj_row = re.search(r'NCB\s*%\s+CC/KW\s+Seating\s*Capacity\s+Year\s*Of\s*Manufacturing[^\n]*\n\s*-?\d+\s+(\d{2,4})\s+\d+\s+(19\d{2}|20\d{2})\b', text, re.IGNORECASE)
+        if m_bj_row:
+            cc = m_bj_row.group(1)
+            mfg = m_bj_row.group(2)
+
+    # HDFC Ergo: "Cubic Capacity 1482 Seats 6" (13126)
+    if 'hdfc' in comp_lower and cc == PENDING:
+        m_hd_cc = re.search(r'Cubic\s+Capacity\s+(\d{2,5})\b', text, re.IGNORECASE)
+        if m_hd_cc:
+            cc = m_hd_cc.group(1)
+
+    if 'digit' in comp_lower and model == PENDING:
+        m_dg_var = re.search(r'(?:Variant\s*\(Sub-\s*|Model/Vehicle[^\n]*\n\s*(?:[A-Z]{1,2}\s+)?)\b([A-Z]{2,}[A-Z0-9\s\-]{0,20}?)/[A-Z0-9]', text)
+        if m_dg_var:
+            model = _clean_mm(m_dg_var.group(1))
     if 'digit' in comp_lower and model == PENDING:
         m_dg_md = re.search(r'Model/Vehicle\s*Variant[^\n]*\n\s*([A-Z0-9][A-Z0-9\s/\.\-]{2,35}?)(?:\s{2,}|CNG|\n|$)', text, re.IGNORECASE)
         if m_dg_md:
@@ -2734,11 +2771,12 @@ def get_idv(text, company):
 
     # Universal Sompo: "VEHICLE IDV ... TOTAL IDV \n 255600 0 0 0 34200 289800"
     if 'universal sompo' in comp_lower:
-        m_us_cv = re.search(r'ACCESSORIES\s+ACCESSORIES\s+KIT\s*\n\s*([\d,]+\.\d{2})', text, re.IGNORECASE)
+        m_us_cv = re.search(r'ACCESSORIES\s+ACCESSORIES\s+KIT\s*\n\s*([^\n]+)', text, re.IGNORECASE)
         if m_us_cv:
-            v = clean_amount(m_us_cv.group(1))
-            if v and int(v) > 1000:
-                return v
+            cv_nums = [clean_amount(x) for x in re.findall(r'[\d,]{4,}(?:\.\d{2})?', m_us_cv.group(1))]
+            cv_valid = [v for v in cv_nums if v and int(v) > 1000]
+            if cv_valid:
+                return cv_valid[-1]
         m_us = re.search(r'TOTAL\s+(?:VALUE|IDV)\s*\n\s*([\d,\s]+)', text, re.IGNORECASE)
         if m_us:
             nums = [clean_amount(x) for x in re.findall(r'[\d,]{4,}', m_us.group(1))]
@@ -2754,11 +2792,12 @@ def get_idv(text, company):
 
     # Zuno (checked BEFORE generic/Tata/Bajaj row regexes so rightmost Total IDV is always returned!)
     if 'zuno' in comp_lower:
-        m_z_line = re.search(r'(?:1\s*st\s*Year|Year\s*1|\bYear)\s+.*(?:₹|`|Rs\.?).*', text, re.IGNORECASE)
+        m_z_line = re.search(
+            r'(?:1\s*st\s*Year|Year\s*1|\bYear|\bst)\s+[^\n]*(?:₹|`|Rs\.?)\s*[\d,]+\.\d{2}[^\n]*(?:₹|`|Rs\.?)\s*[\d,]+\.\d{2}[^\n]*',
+            text, re.IGNORECASE
+        )
         if m_z_line:
             amounts = [clean_amount(x) for x in re.findall(r'(?:₹|`|Rs\.?)\s*([\d,]+\.\d{2})', m_z_line.group(0))]
-            if not amounts:
-                amounts = [clean_amount(x) for x in re.findall(r'(?:₹|`|Rs\.?)\s*([\d,]+\.?\d*)', m_z_line.group(0))]
             valid = [v for v in amounts if v and int(v) > 1000]
             if valid:
                 return _prefer_total_idv(valid[-1])
@@ -2768,6 +2807,23 @@ def get_idv(text, company):
             valid_bare = [v for v in bare_amts if v and int(v) > 1000]
             if valid_bare:
                 return _prefer_total_idv(valid_bare[-1])
+
+    # Go Digit vertical component sum (13459: Vehicle IDV + Non-Elec + Elec + CNG + Trailer)
+    if 'digit' in comp_lower:
+        m_dg_vidv = re.search(r'Vehicle\s+IDV\s*\([^)]*\)\s*([\d,]+)', text, re.IGNORECASE)
+        if m_dg_vidv:
+            _dg_tot = int(clean_amount(m_dg_vidv.group(1)) or 0)
+            for _acc_pat in (
+                r'Non-Electrical\s+Accessories\s+IDV\s*\([^)]*\)\s*([\d,]+)',
+                r'(?<!Non-)Electrical\s+Accessories\s+IDV\s*\([^)]*\)\s*([\d,]+)',
+                r'CNG/LPG\s+Kit\s+IDV\s*\([^)]*\)\s*([\d,]+)',
+                r'Trailer\s+IDV\s*\([^)]*\)\s*([\d,]+)',
+            ):
+                _m_acc = re.search(_acc_pat, text, re.IGNORECASE)
+                if _m_acc:
+                    _dg_tot += int(clean_amount(_m_acc.group(1)) or 0)
+            if _dg_tot > 1000:
+                return str(_dg_tot)
 
     # Cholamandalam: "Total Value (Rs): 253323" (checked BEFORE generic/Tata/Bajaj row regexes!)
     if 'cholamandalam' in comp_lower:
