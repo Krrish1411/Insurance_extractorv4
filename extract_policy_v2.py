@@ -1366,6 +1366,17 @@ def get_vehicle(text, company, pages=None):
     # ── Tata AIG ──────────────────────────────────────────────────────────
     if 'tata' in comp_lower:
         text_clean = text.replace('\ufffe', '')
+        if make == PENDING or model == PENDING:
+            m_tmm = re.search(r'Make\s*/\s*Model\s*/\s*Variant\s*:\s*([^/\n]+?)\s*/\s*([^/\n]+?)(?:\s*/|\s{2,}|\n|$)', text_clean, re.IGNORECASE)
+            if m_tmm:
+                if make == PENDING: make = m_tmm.group(1).strip()
+                if model == PENDING: model = m_tmm.group(2).strip()
+        if mfg == PENDING:
+            m_tmfg = re.search(r'Mfg\s*\.?\s*Year\s*:\s*(20\d{2}|19[5-9]\d)\b', text_clean, re.IGNORECASE)
+            if m_tmfg: mfg = m_tmfg.group(1)
+        if cc == PENDING:
+            m_tcc = re.search(r'CC\s*/\s*KW\s*:\s*(\d{2,4})\b', text_clean, re.IGNORECASE)
+            if m_tcc: cc = m_tcc.group(1)
         
         # Make / Model / Variant TVS/JUPITER/CLASSIC BS4 DISC or MAHINDRA/BOLERO/MAXX PUP...
         m_tata = re.search(r'(?:Make\s*/\s*Model\s*/\s*(?:Variant|Body)|Make/Model/Body type/Segment:)\s*([A-Z0-9\s&\.\-]+?)\s*/\s*([A-Z0-9\s&\.\-]+?)(?:\s*/|\n|\s{3,}|$)', text_clean, re.IGNORECASE)
@@ -2571,6 +2582,16 @@ def get_premiums(text, company, pages=None, col_text=""):
 
     # ── Tata AIG ──────────────────────────────────────────────────────────
     if 'tata' in comp_lower:
+        t_clean = text.replace('\ufffe', '')
+        if re.search(r'Section[-\s]*I\s+Liability\s+to\s+Third\s+Parties', t_clean, re.I) and re.search(r'Total\s+Own\s+Damage\s+Premium\s*\(D\)', t_clean, re.I):
+            m_a = re.search(r'Total\s+Liability\s+Premium\s*\(A\)\s*:?\s*[₹Rs\.]*\s*([\d,]+\.?\d*)', t_clean, re.I)
+            m_b = re.search(r'Total\s+Legal\s+Liability\s+Premium\s*\(B\)\s*:?\s*[₹Rs\.]*\s*([\d,]+\.?\d*)', t_clean, re.I)
+            m_d = re.search(r'Total\s+Own\s+Damage\s+Premium\s*\(D\)\s*:?\s*[₹Rs\.]*\s*([\d,]+\.?\d*)', t_clean, re.I)
+            tp_sum = (safe_float(m_a.group(1)) if m_a else 0.0) + (safe_float(m_b.group(1)) if m_b else 0.0)
+            if tp_sum > 0:
+                r['tp'] = str(int(round(tp_sum)))
+            if m_d:
+                r['od'] = clean_amount(m_d.group(1))
         # Search BOTH column-split text and full horizontal text (Tata SA OD puts label on left and ₹ + amount on far right)
         for cand_src in (src_col.replace('\ufffe', ''), text.replace('\ufffe', '')):
             if not r['gross']:
