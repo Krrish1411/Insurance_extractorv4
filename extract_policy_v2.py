@@ -270,11 +270,29 @@ def get_name(text, company, pages=None):
             if cand != PENDING:
                 return cand
 
-    # SBI General: "Name : .D N INFRA" or "Dear .D N INFRA,"
+    # SBI General: "Name : .D N INFRA" or "Dear .D N INFRA," (reject "Policy Servicing" right-column leak!)
     if 'sbi' in comp_low:
         m = re.search(r'^\s*Name\s*:\s*\.?\s*([A-Za-z0-9\s\.\-&]{3,50}?)(?:\s{2,}|\n)', text, re.MULTILINE)
         if m:
             cand = _fix_name(m.group(1))
+            if cand != PENDING and 'policy servicing' not in cand.lower():
+                return cand
+        m_dear = re.search(r'Dear\s+(?:Mrs\.?|Mr\.?|Ms\.?|M/s\.?)?\s*([A-Z][A-Z\s\.]{3,60}?)(?:,|\n)', text, re.IGNORECASE)
+        if m_dear:
+            cand = _fix_name(m_dear.group(1))
+            if cand != PENDING and 'policy servicing' not in cand.lower():
+                return cand
+        m_prop = re.search(r'Proposer\s+Name\s+([A-Z][A-Z\s\.]{3,60}?)(?:\s{2,}|\n|$)', text, re.IGNORECASE)
+        if m_prop:
+            cand = _fix_name(m_prop.group(1))
+            if cand != PENDING and 'policy servicing' not in cand.lower():
+                return cand
+
+    # Universal Sompo Complete Healthcare Renewal Notice: "Dear, VIJAYKUMAR RAMBHAI PATEL"
+    if 'universal sompo' in comp_low and re.search(r'COMPLETE\s+HEALTHCARE\s+INSURANCE', text, re.IGNORECASE):
+        m_us_rn = re.search(r'\bDear\s*,?\s*([A-Z][A-Z\s\.]{3,60}?)(?:,|\s{2,}|\n|$)', text)
+        if m_us_rn:
+            cand = _fix_name(m_us_rn.group(1))
             if cand != PENDING:
                 return cand
 
@@ -591,6 +609,12 @@ def get_policy_no(text, company):
         clean_lines.append(l)
     clean_text = '\n'.join(clean_lines)
 
+    # ICICI Lombard priority: ALWAYS match ICICI's own slash format FIRST so previous insurer policy nos never overwrite!
+    if 'icici' in comp_lower:
+        m_ic_own = re.search(r'\b(\d{4}(?:/[A-Z0-9]{1,3})?/\d{7,10}/\d{2}/[A-Z0-9]{3})\b', clean_text, re.IGNORECASE)
+        if m_ic_own:
+            return m_ic_own.group(1).strip()
+
     # Oriental Insurance: 4-segment slash format "141500/48/2027/20745"
     if 'oriental' in comp_lower:
         m = re.search(r'Policy\s*(?:No\.?|Number)\s*[:\-]?\s*(\d{6}/\d{2}/\d{4}/\d{4,6})', text, re.IGNORECASE)
@@ -702,6 +726,15 @@ def get_policy_no(text, company):
     m = re.search(r'Policy\s*(?:No|Number)\s*[:\-]?\s*([A-Z]\d{8,12})\s*(?:/|$)', clean_text, re.MULTILINE)
     if m:
         return m.group(1).strip()
+
+    # HDFC Ergo Standalone OD Proposal Form fallback: "Proposal No. 202612010074852"
+    if 'hdfc' in comp_lower and re.search(r'Proposal\s+Form\s+cum\s+Transcript\s+Letter|Standalone\s+Motor\s+Own\s+Damage\s+Cover\s*-\s*Private\s+Car', text, re.IGNORECASE):
+        m_hd_pol = re.search(r'Policy\s*(?:No\.?|Number)\s*[:\-]?\s*(\d{10,20}(?:/\d{2}){0,2})\b', clean_text, re.IGNORECASE)
+        if m_hd_pol:
+            return m_hd_pol.group(1).strip()
+        m_hd_prop = re.search(r'Proposal\s+No\.?\s+(\d{12,18})\b', clean_text, re.IGNORECASE)
+        if m_hd_prop:
+            return m_hd_prop.group(1).strip()
 
     # Shriram: "Policy No.   213001/31/27/038508"
     if 'shri ram' in comp_lower or 'shriram' in comp_lower:
@@ -1075,6 +1108,8 @@ def get_reg(text):
         return 'NEW'
     if 'universal sompo' in t_norm.lower() and not re.search(r'\b[A-Z]{2}\d{2}[A-Z]{1,2}\d{4}\b', t_norm):
         return 'NEW'
+    if re.search(r'Car\s+Secure\s*-\s*Bundled', t_norm, re.IGNORECASE):
+        return 'NEW'
 
     return PENDING
 
@@ -1361,17 +1396,23 @@ def get_vehicle(text, company, pages=None):
                 m_ryr = re.search(r'\b(20[0-2]\d)\b', row_no_reg)
                 if m_ryr:
                     mfg = m_ryr.group(1)
+        def _us_is_financier(val):
+            return bool(re.search(r'\b(?:bajaj\s+finance|finance\s+ltd|bank|capital|finserv|hypothecat)\b', str(val or ''), re.I))
         m_us_mk = re.search(r'\bMAKE\s+((?!MODEL\b|THIRD\b)[A-Z][A-Z0-9\s&\.\-]+?)(?:\s{2,}|PROPOSAL|\n)', text)
         if not m_us_mk:
             m_us_mk = re.search(r'\bMAKE\s+((?:MARUTI|HYUNDAI|HONDA|TATA|MAHINDRA|ASHOK|EICHER|TVS|BAJAJ|HERO|SUZUKI|KIA|TOYOTA)[A-Z0-9\s&\.\-]{0,35})', text, re.IGNORECASE)
         m_us_md = re.search(r'\bMODEL\s+((?!FUEL\s+TYPE|PARTY\b|ISSUANCE\b|PROPOSAL\b)[A-Z0-9][A-Z0-9\s&\.\-]+?)(?:\s{2,}|ISSUANCE|\n)', text)
+        if make != PENDING and _us_is_financier(make):
+            make = PENDING
+        if model != PENDING and _us_is_financier(model):
+            model = PENDING
         if m_us_mk and make == PENDING:
             cand_mk = re.sub(r'\s+PROPOSAL.*', '', m_us_mk.group(1), flags=re.I).strip()
-            if cand_mk.upper() not in ('THIRD', 'PARTY'):
+            if cand_mk.upper() not in ('THIRD', 'PARTY') and not _us_is_financier(cand_mk):
                 make = cand_mk
         if m_us_md and model == PENDING:
             cand_md = re.sub(r'\s+ISSUANCE.*', '', m_us_md.group(1), flags=re.I).strip()
-            if not re.search(r'\b(?:party|issuance\s+date|proposal\s+number)\b', cand_md, re.I):
+            if not re.search(r'\b(?:party|issuance\s+date|proposal\s+number)\b', cand_md, re.I) and not _us_is_financier(cand_md):
                 model = cand_md
         m_us_cc_gvw = re.search(r'CUBIC\s+CAPACITY\s*/\s*GVW(?:\s*/\s*KW)?\s+\d+\s*/\s*(\d{4,6})', text, re.IGNORECASE)
         if not m_us_cc_gvw:
@@ -1465,6 +1506,10 @@ def get_vehicle(text, company, pages=None):
         m_sy = re.search(r'Year\s+of\s+Manufacture\s+(20\d{2}|19[5-9]\d)', text, re.IGNORECASE)
         if m_sy and mfg == PENDING:
             mfg = m_sy.group(1)
+        if cc == PENDING and re.search(r'MISCELLANEOUS\s+VEHICLES|POCMVMI', text, re.IGNORECASE):
+            m_shp = re.search(r'Horsepower\s+(\d{1,3})\b|\b(\d{1,3})\s*HP\b', text, re.IGNORECASE)
+            if m_shp:
+                cc = m_shp.group(1) or m_shp.group(2)
 
     # ── Royal Sundaram ────────────────────────────────────────────────────
     if 'royal sundaram' in comp_lower:
@@ -1493,9 +1538,21 @@ def get_vehicle(text, company, pages=None):
         if m_ch:
             make = m_ch.group(1).strip()
             model = m_ch.group(2).strip()
+        if make == PENDING:
+            m_ch_mk = re.search(r'\bMake\s*:\s*([A-Z0-9 &/\-\.]+?)(?=\s{2,}|Model\s*:|\n)', text)
+            if m_ch_mk:
+                make = m_ch_mk.group(1).strip()
+        if model == PENDING:
+            m_ch_md = re.search(r'\bModel\s*:\s*([A-Z0-9 &/\-\.]+?)(?=\s{2,}|Variant\s*:|\n)', text)
+            if m_ch_md:
+                model = m_ch_md.group(1).strip()
         m_ch_cc = re.search(r'(?:Cubic\s*)?Capacity\s*:?\s*(\d{2,5})\b', text, re.IGNORECASE)
         if m_ch_cc and cc == PENDING:
             cc = m_ch_cc.group(1)
+        if re.search(r'Commercial\s+Vehicle|Goods\s+Carrying', text, re.IGNORECASE):
+            m_ch_gvw = re.search(r'Weight\s*\(GVW\)\s*:\s*(\d{3,5})\b', text, re.IGNORECASE)
+            if m_ch_gvw:
+                cc = m_ch_gvw.group(1)
         m_ch_yr = re.search(r'Year\s+of\s+Manufactur(?:e|ing)\s*:?\s*(20\d{2}|19[5-9]\d)|Year\s+of\s+Mfg\s*:\s*(20\d{2}|19[5-9]\d)', text, re.IGNORECASE)
         if m_ch_yr and mfg == PENDING:
             mfg = m_ch_yr.group(1) or m_ch_yr.group(2)
@@ -1506,12 +1563,18 @@ def get_vehicle(text, company, pages=None):
     # ── HDFC ERGO ─────────────────────────────────────────────────────────
     if 'hdfc' in comp_lower:
         m_hm = re.search(r'\bMake\s+([A-Z][A-Z0-9\s&]+?)\s+Policy\s+No\.', text, re.IGNORECASE)
+        if not m_hm and re.search(r'Standalone\s+Motor\s+Own\s+Damage\s+Cover\s*-\s*Private\s+Car', text, re.IGNORECASE):
+            m_hm = re.search(r'\bMake\s+([A-Z0-9 ]+?)(?=\s{2,}|Proposal|\n)', text)
         if m_hm and make == PENDING:
             make = m_hm.group(1).strip().upper()
         m_hmd = re.search(r'\bModel\s+([A-Z0-9][A-Z0-9\s\.\-\(\)]+?)\s+Period\s+of', text, re.IGNORECASE)
+        if not m_hmd and re.search(r'Standalone\s+Motor\s+Own\s+Damage\s+Cover\s*-\s*Private\s+Car', text, re.IGNORECASE):
+            m_hmd = re.search(r'\bModel\s+([A-Z0-9 \-\.]+?)(?=\s{2,}|Period|\n)', text)
         if m_hmd and model == PENDING:
             model = m_hmd.group(1).strip().upper()
         m_hcc = re.search(r'Cubic\s+Capacity\s*/Watts\s+(\d{2,5})', text, re.IGNORECASE)
+        if not m_hcc and re.search(r'Standalone\s+Motor\s+Own\s+Damage\s+Cover\s*-\s*Private\s+Car', text, re.IGNORECASE):
+            m_hcc = re.search(r'Cubic\s+Capacity[\s\S]{0,40}?\b(\d{3,4})\b', text, re.IGNORECASE)
         if m_hcc and cc == PENDING:
             cc = m_hcc.group(1)
         if fuel == BLANK and re.search(r'\bCOOPER\s+D\b', text, re.IGNORECASE):
@@ -1619,6 +1682,10 @@ def get_vehicle(text, company, pages=None):
                 make = cand_mk
                 if m_km.group(2):
                     model = m_km.group(2).strip()
+        if model == PENDING:
+            m_kmd = re.search(r'\bModel\s*[:\-]\s*([A-Z0-9][A-Z0-9\s\.\-\+\*]{1,35}?)(?:\s{2,}|\n|$)', text, re.IGNORECASE)
+            if m_kmd and not _kotak_bad(m_kmd.group(1)):
+                model = m_kmd.group(1).strip().upper()
         if cc == PENDING:
             m_krow = re.search(r'(20\d{2}|19[5-9]\d)\s+[A-Z]{3,}\s+[A-Z0-9]+\s+[A-Z0-9]+\s+(\d{3,4})\s+(PETROL|DIESEL|CNG|ELECTRIC)', text, re.IGNORECASE)
             if m_krow:
@@ -1764,6 +1831,20 @@ def get_vehicle(text, company, pages=None):
     # ── Tata AIG ──────────────────────────────────────────────────────────
     if 'tata' in comp_lower:
         text_clean = text.replace('\ufffe', '')
+        # Continuation-line 2W bleed: "Make / Model / Variant   HERO\n   MOTOCORP/SPLENDOR/PLUS"
+        m_t_cont = re.search(
+            r'Make\s*/\s*Model\s*/\s*Variant\s+([A-Z][A-Z\s]{1,20}?)(?:\s{2,}|\s*DATE\s+OF\s+REGISTRATION[^\n]*|\n)\s*([A-Z][A-Z0-9\s]{1,20}?)\s*/\s*([A-Z0-9\s]+?)\s*/\s*([A-Z0-9\s]+?)(?:\s{2,}|\n|$)',
+            text_clean, re.IGNORECASE
+        )
+        if m_t_cont and m_t_cont.group(2).strip().upper() in ('MOTOCORP', 'HONDA', 'MOTOR', 'MOTORS', 'AUTO'):
+            c_p1 = re.sub(r'\s*DATE\s+OF\s+REGISTRATION.*$', '', m_t_cont.group(1), flags=re.I | re.S).strip().upper()
+            c_p2 = m_t_cont.group(2).strip().upper()
+            c_m1 = m_t_cont.group(3).strip().upper()
+            c_m2 = re.split(r'\s{2,}|\n', m_t_cont.group(4).strip())[0].strip().upper()
+            if c_p1 and c_p2:
+                make = f"{c_p1} {c_p2}"
+            if c_m1:
+                model = f"{c_m1} {c_m2}".strip() if (c_m2 and c_m2 not in ('STD', 'DRUM', 'DISC', 'BS4', 'BS6', 'SELF', 'KICK')) else c_m1
         if make == PENDING or model == PENDING or model.upper() == 'HONDA' or '/' in model:
             m_tmm_ml = re.search(r'Make\s*/\s*Model\s*/\s*Variant\s+([A-Z][A-Z\s]{1,20}?)\s*\n\s*([A-Z][A-Z0-9\s]{1,20}?)\s*/\s*([A-Z0-9\s]+)', text_clean, re.IGNORECASE)
             if m_tmm_ml:
@@ -1918,6 +1999,26 @@ def get_vehicle(text, company, pages=None):
                     elif 50 <= int(num) <= 5000 and cc == PENDING:
                         cc = num
 
+        # 5. Old Bajaj 2W Package table: "NCB %  CC/KW  Seating Capacity  Year Of Manufacturing\n -50  109  2  2010"
+        m_bj_old = re.search(
+            r'NCB\s*%\s+CC/KW\s+Seating\s+Capacity\s+Year\s+Of\s+Manufacturing[^\n]*\n\s*(-?\d{1,2})\s+(\d{2,4})\s+(\d{1,2})\s+(19\d{2}|20\d{2})\b',
+            text_clean, re.IGNORECASE
+        )
+        if m_bj_old:
+            if cc == PENDING:
+                cc = m_bj_old.group(2)
+            if mfg == PENDING:
+                mfg = m_bj_old.group(4)
+            t_stitched = re.sub(r'([A-Z]{2,8})-\s*\n\s*([A-Z]{2,10})', r'\1\2', text_clean)
+            m_st = re.search(r'\b(HONDA|HERO|TVS|BAJAJ|SUZUKI|YAMAHA|ROYAL\s+ENFIELD)\s*-\s*([A-Z0-9][A-Z0-9\s]{1,20}?)(?:\s{2,}|\n|$)', t_stitched)
+            if m_st:
+                if make == PENDING or make.upper() in ('ANUFACTURING', 'HYPOTHECATION'):
+                    make = m_st.group(1).strip().upper()
+                if model == PENDING or model.upper() in ('ANUFACTURING', 'HYPOTHECATION'):
+                    model = m_st.group(2).strip().upper()
+            if 'activa' in model.lower() and (fuel == BLANK or fuel.upper() == 'ELECTRIC'):
+                fuel = 'Petrol'
+
     # Bajaj: "HYUNDAI - i 20" make-model from vehicle details section
     if make == PENDING:
         m = re.search(r'([A-Z]{3,})\s*-\s*([A-Za-z0-9\s]+?)(?:\n|\s{3,})', text)
@@ -2014,6 +2115,7 @@ def get_vehicle(text, company, pages=None):
         'imt', 'endorsements', 'cc', 'details', 'your details', 'partner details',
         'fuel value (cng / lpg) idv', 'goods carrying', 'private car', 'two wheeler',
         'pa', 'na', 'nil', 'third', 'party', 'issuance date', 'rajasthan', 'patel', 'amt', 'hatch back', 'proposal number',
+        'anufacturing', 'hypothecation', 'bajaj finance',
     }
     def _clean_mm(val, allow_numeric=False):
         s = re.sub(r'\s+', ' ', str(val or '')).strip().rstrip('/')
@@ -2081,6 +2183,10 @@ def get_vehicle(text, company, pages=None):
                     if parts:
                         make = parts[0]
                         model = " ".join(parts[1:])
+
+    # EV / Electric vehicle fuel override (e.g. TIAGO EV, WINDSOR EV, ZS EV, COMET EV)
+    if model != PENDING and re.search(r'\b(?:EV|ELECTRIC|BATTERY)\b', model, re.IGNORECASE) and not re.search(r'\bACTIVA\b', model, re.IGNORECASE):
+        fuel = 'ELECTRIC'
 
     return make, model, fuel, cc, mfg
 
@@ -2216,6 +2322,15 @@ def get_ncb(text, company="", pages=None):
     # Liberty: "No claim bonus 20%"
     m = re.search(r'\bNo\s+claim\s+bonus\s+(\d{1,2})\s*%', text, re.IGNORECASE)
     if m: return m.group(1)
+
+    # Old Bajaj 2W Package table: "NCB %  CC/KW  Seating Capacity  Year Of Manufacturing\n -50  109  2  2010"
+    if 'bajaj' in comp_low:
+        m_bj_ncb_tbl = re.search(
+            r'NCB\s*%\s+CC/KW\s+Seating\s+Capacity\s+Year\s+Of\s+Manufacturing[^\n]*\n\s*(-?\d{1,2})\s+\d{2,4}\s+\d{1,2}\s+(?:19\d{2}|20\d{2})\b',
+            text, re.IGNORECASE
+        )
+        if m_bj_ncb_tbl:
+            return str(abs(int(m_bj_ncb_tbl.group(1))))
 
     # Bajaj: "declaration of no claim during your previous policy : -35 %."
     m = re.search(r'previous\s*policy\s*:\s*-?\s*(\d{1,2})\s*%', text, re.IGNORECASE)
@@ -2561,6 +2676,12 @@ def get_idv(text, company):
         if v and int(v) >= 0:
             return v
 
+    # Bajaj Old 2W Package table IDV (13113): "Vehicle IDV ... \n 21,745.00  0"
+    if 'bajaj' in comp_lower and re.search(r'NCB\s*%\s+CC/KW\s+Seating\s+Capacity\s+Year\s+Of\s+Manufacturing', text, re.IGNORECASE):
+        m_bj_vidv = re.search(r'Vehicle\s+IDV[\s\S]{0,160}?\n\s*([\d,]+\.\d{2})\s+\d', text, re.IGNORECASE)
+        if m_bj_vidv:
+            return clean_amount(m_bj_vidv.group(1))
+
     # HDFC ERGO: "Year 1   From 11/11/2026 To 10/11/2027   879340"
     if 'hdfc' in comp_lower:
         m_hidv = re.search(r'Year\s+\d+\s+From\s+\d{2}/\d{2}/\d{4}\s+To\s+\d{2}/\d{2}/\d{4}\s+([\d,]+)', text, re.IGNORECASE)
@@ -2617,8 +2738,11 @@ def get_idv(text, company):
             if v and int(v) > 1000:
                 return v
 
-    # SBI General 4-Section: "Total IDV\n855117.00  0.00  0.00  0.00  855117.00"
+    # SBI General Misc D & 4-Section: check explicit "Total IDV of the vehicle insured" FIRST (never grab Compulsory Deductible!)
     if 'sbi' in comp_lower:
+        m_sbi_misc_idv = re.search(r'Total\s+IDV\s+of\s+the\s+vehicle\s+insured\s*[-:]\s*([\d,]+(?:\.\d{2})?)', text, re.IGNORECASE)
+        if m_sbi_misc_idv:
+            return clean_amount(m_sbi_misc_idv.group(1))
         m_sbi_idv = re.search(r'Total\s+IDV\s*\n\s*[\d,\.]+\s+[\d,\.]+\s+[\d,\.]+\s+[\d,\.]+\s+([\d,]+\.\d{2})', text, re.IGNORECASE)
         if m_sbi_idv:
             return clean_amount(m_sbi_idv.group(1))
@@ -2704,6 +2828,32 @@ def get_sum_insured(text):
         v = clean_amount(m_mar_si.group(1))
         if v and int(v) >= 10000:
             return v
+
+    # Bajaj CPM (13223): "Sum Insured (Rs)\n<desc>  69,26,600.00"
+    if 'bajaj' in low:
+        m_bj_cpm = re.search(r'Sum\s+Insured\s*\(Rs\)\s*\n[^\n]*?\s([\d,]+\.\d{2})\s*$', text, re.IGNORECASE | re.MULTILINE)
+        if m_bj_cpm:
+            v = clean_amount(m_bj_cpm.group(1))
+            if v and int(v) >= 10000:
+                return v
+        if 'shopkeeper' in low:
+            m_bj_sk = re.search(r'Burglary\s+and\s+Robbery\s*:\s*([\d,]+\.\d{2})', text, re.IGNORECASE)
+            if m_bj_sk:
+                v = clean_amount(m_bj_sk.group(1))
+                if v and int(v) >= 10000:
+                    return v
+
+    # Tata AIG Travel (13455, 13456): "Personal Accident in India (in INR)   INR 20,00,000"
+    if 'tata' in low and 'travel insurance' in low:
+        m_ta_trv = re.search(r'Personal\s+Accident\s+in\s+India\s*\(in\s+INR\)\s+INR\s*([\d,]+)', text, re.IGNORECASE)
+        if m_ta_trv:
+            return clean_amount(m_ta_trv.group(1))
+
+    # Universal Sompo Complete Healthcare Renewal Notice (13197): Members Details row ending in SI
+    if 'universal sompo' in low and 'complete healthcare insurance' in low:
+        m_us_mem_si = re.search(r'Members?\s+Details[\s\S]{0,400}?\b\d{2}/\d{2}/\d{4}\s+\d{1,3}\s+[MF]\s+\w+[^\n]*?\b([\d,]{5,9})\b', text, re.IGNORECASE)
+        if m_us_mem_si:
+            return clean_amount(m_us_mem_si.group(1))
 
     # Go Digit WC Annual Declared Wages FIRST; Bajaj WC picks HIGHEST single row wage (never sum, never Medical Expenses 200000!)
     if re.search(r"employee'?s?\s*compensation|workmen\s*compensation|total\s+declared\s+wages", low):
@@ -2944,6 +3094,17 @@ def get_premiums(text, company, pages=None, col_text=""):
                 elif not r['gross']:
                     r['gross'] = v_tot
         if not r['od'] or (r['od'] and r['tp'] and r['od'] == r['tp']):
+            # Pre-15-Dec SBI 3W Goods Carrying Package multi-line OD (13389, 13432)
+            if not re.search(r'Total\s+Premium\s*\(A\)\s*\+\s*\(B\)\s*\+\s*\(C\)\s*\+\s*\(D\)', text, re.I) and not re.search(r'\bSection\s+4\b', text, re.I):
+                m_sod_ml = re.search(r'Total\s+Own\s+Damage[\s\S]{0,160}?Premium\s*\(including\s+all\s+Tariff\s+Add-[\s\S]{0,60}?([\d,]+\.\d{2})', text, re.I)
+                if m_sod_ml:
+                    r['od'] = clean_amount(m_sod_ml.group(1))
+                m_snet_ml = re.search(r'NET\s+PREMIUM\s*\(A\+B\)\s+([\d,]+\.\d{2})', text, re.I)
+                if m_snet_ml and not r['net']:
+                    r['net'] = clean_amount(m_snet_ml.group(1))
+                if safe_float(r['net']) > 0 and safe_float(r['od']) > 0 and safe_float(r['tp']) == 0:
+                    r['tp'] = str(int(round(safe_float(r['net']) - safe_float(r['od']))))
+        if not r['od'] or (r['od'] and r['tp'] and r['od'] == r['tp']):
             m_sod = re.search(r'TOTAL\s+OWN\s+DAMAGE[^\n]*\n\s*([\d,]+\.\d{2})', text, re.I)
             if not m_sod:
                 m_sod = re.search(r'TOTAL\s+OWN\s+DAMAGE(?:\s+PREMIUM)?\s+([\d,]+\.\d{2})', text, re.I)
@@ -3080,13 +3241,17 @@ def get_premiums(text, company, pages=None, col_text=""):
     if 'cholamandalam' in comp_lower:
         m_od_a = re.search(r'TOTAL\s+PREMIUM\s*\(A\)\s+([\d,]+\.?\d*)', text, re.I)
         m_od_a1 = re.search(r'TOTAL\s+PREMIUM\s*\(A1\)\s+([\d,]+\.?\d*)', text, re.I)
+        m_add_d = re.search(r'TOTAL\s+ADD-ON-COVERS\s+PREMIUM\s*\(D\)\s+([\d,]+\.\d{2})', text, re.I)
         if m_od_a:
             od_sum = float(m_od_a.group(1).replace(',', '')) + (float(m_od_a1.group(1).replace(',', '')) if m_od_a1 else 0.0)
             r['od'] = str(int(round(od_sum)))
         else:
             m_od_tot_a = re.search(r'TOTAL\s*\(\s*A\s*\)\s+([\d,]+\.\d{2})', text, re.I)
             if m_od_tot_a:
-                r['od'] = clean_amount(m_od_tot_a.group(1))
+                od_tot_val = safe_float(m_od_tot_a.group(1))
+                if m_add_d and safe_float(m_add_d.group(1)) > 0:
+                    od_tot_val += safe_float(m_add_d.group(1))
+                r['od'] = str(int(round(od_tot_val)))
         m_tp = re.search(r'TOTAL\s+PREMIUM\s*\(B\)\s+([\d,]+\.?\d*)', text, re.I)
         m_tp_c = re.search(r'TOTAL\s+PREMIUM\s*\(C\)\s+([\d,]+\.?\d*)', text, re.I)
         if m_tp:
@@ -3100,6 +3265,8 @@ def get_premiums(text, company, pages=None, col_text=""):
             r['net'] = clean_amount(m_cons.group(1))
         elif m_net:
             r['net'] = clean_amount(m_net.group(1))
+        if m_add_d and safe_float(m_add_d.group(1)) > 0 and r['net'] and r['od'] and safe_float(r['net']) > safe_float(r['od']):
+            r['tp'] = str(int(round(safe_float(r['net']) - safe_float(r['od']))))
         if not r['od']:
             m_ch_od_raw = re.search(r'Own\s+Damage\s+Premium\s+([\d,]+\.?\d*)', text, re.I)
             m_ch_ebd = re.search(r'Experience\s+Based\s+Discount\s+[-–]?\s*([\d,]+\.?\d*)', text, re.I)
@@ -3116,6 +3283,24 @@ def get_premiums(text, company, pages=None, col_text=""):
         m_tot = re.search(r'TOTAL\s+AMOUNT\s+Rs\.?\s*([\d,]+\.?\d*)', text, re.I) or \
                 re.search(r'AMOUNT\s+COLLECTED\s+([\d,]+\.?\d*)', text, re.I)
         if m_tot: r['gross'] = clean_amount(m_tot.group(1))
+
+    # ── Tata AIG Travel (13455, 13456) ────────────────────────────────────
+    if 'tata' in comp_lower and re.search(r'TATA\s+AIG\s+Travel\s+Insurance', text, re.I):
+        m_tt_bp = re.search(r'Gross\s+Premium\s*-\s*Base\s+Plan\s+([\d,]+\.\d{2})', text, re.I)
+        if m_tt_bp:
+            val_tt = clean_amount(m_tt_bp.group(1))
+            r['net'] = val_tt
+            r['gross'] = val_tt
+            return r
+
+    # ── Universal Sompo Complete Healthcare Renewal Notice (13197) ────────
+    if 'universal sompo' in comp_lower and re.search(r'COMPLETE\s+HEALTHCARE\s+INSURANCE', text, re.I):
+        m_us_bp = re.search(r'Basic\s+Premium[^\d\n]{0,30}([\d,]+(?:\.\d{2})?)', text, re.I)
+        if m_us_bp:
+            val_us = clean_amount(m_us_bp.group(1))
+            r['net'] = val_us
+            r['gross'] = r['gross'] or val_us
+            return r
 
     # ── HDFC ERGO ─────────────────────────────────────────────────────────
     if 'hdfc' in comp_lower:
@@ -3661,11 +3846,30 @@ def get_sub_product(text, company, od, tp, model="", cc=""):
         if '3003/' in low or 'goods carrying' in low or '3-wheeler / goods' in low:
             return _cv_gvw_bucket(cc, is_tp=False), "Commercial"
 
-    # ── Tata AIG Health / MediCare FIRST (before any Reg No / Vehicle heuristic!) ──
+    # ── Tata AIG Health / MediCare & Travel FIRST (before any Reg No / Vehicle heuristic!) ──
+    if ('tata' in comp_lower or 'tata aig' in comp_lower) and re.search(r'tata\s+aig\s+travel\s+insurance', low):
+        return "Health - Travel", "Health"
     if ('tata' in comp_lower or 'tata aig' in comp_lower) and re.search(r'\bmedi[\s\-]*care\b|\bsuper\s+charge\b|\baditya\b', low):
         if 'group medicare' in low:
             return "SME - GMC", "SME"
         return "Health - Medicare - Tata", "Health"
+
+    # ── Bajaj Pre-15-Dec Non-Motor & Compulsory PA FIRST ──────────────────
+    if 'bajaj' in comp_lower:
+        if re.search(r'compulsory\s+personal\s+accident\s*\(owner-driver\)|\b12-1869-\d+', low):
+            return "Motor - PA", "Motor"
+        if re.search(r'contractors?\s+plant\s+and\s+machinery|\bog-\d{2}-\d{4}-0410-', low):
+            return "SME - CPM", "SME"
+        if re.search(r'flexi\s+commercial\s+property\s+guard', low):
+            return "SME - Fire", "SME"
+
+    # ── Universal Sompo Complete Healthcare Renewal Notice ──────────────────
+    if 'universal sompo' in comp_lower and re.search(r'complete\s+healthcare\s+insurance', low):
+        return ("Health - Family" if 'family floater' in low else "Health - Indvidual"), "Health"
+
+    # ── HDFC Ergo Standalone OD Proposal Form ─────────────────────────────
+    if 'hdfc' in comp_lower and re.search(r'standalone\s+motor\s+own\s+damage\s+cover\s*-\s*private\s+car', low):
+        return "Motor - 4w SA OD", "Motor"
 
     # Ignore IRDA / GST / Company / Hospital / Certificate registration numbers when detecting Motor!
     low_no_irda = re.sub(
@@ -3705,7 +3909,7 @@ def get_sub_product(text, company, od, tp, model="", cc=""):
 
     # ── SME detection ─────────────────────────────────────────────────────
     if re.search(r"transcript\s+of\s+proposal\s+for\s+shopkeeper|shopkeeper'?s?\s+policy\b", low):
-        return "SME-SHOPKEEPER", "SME"
+        return "SME- SHOPKEEPER", "SME"
 
     if re.search(r"employee'?s?\s*compensation\s+insurance|workmen\s*compensation\s+insurance", low):
         return "SME  - Wc", "SME"
@@ -3845,6 +4049,11 @@ def get_sub_product(text, company, od, tp, model="", cc=""):
             return ("Motor - 2w SA OD" if is_2w_model else "Motor - 4w SA OD"), "Motor"
 
     # ── SBI General Motor Rules ───────────────────────────────────────────
+    if 'sbi' in comp_lower and re.search(r'miscellaneous\s+vehicles|pocmvmi', low):
+        is_misc_tp = bool(re.search(r'liability\s*(?:only|policy)|act\s*only|\btp\s*schedule\b', low)) and not bool(
+            re.search(r'own\s+damage|package\s+policy', low)
+        )
+        return ("CV - Misc D SA Tp" if is_misc_tp else "CV - Misc D Package"), "Commercial"
     if 'sbi' in comp_lower and 'private car' in low[:1800]:
         if 'stand-alone' in low[:1800] or 'standalone' in low[:1800]:
             return "Motor - 4w SA OD", "Motor"
@@ -3856,6 +4065,8 @@ def get_sub_product(text, company, od, tp, model="", cc=""):
 
     # ── Kotak Mahindra / Zurich Kotak Motor Rules ─────────────────────────
     if 'kotak' in comp_lower:
+        if re.search(r'car\s+secure\s*-\s*bundled', low):
+            return "Motor- 4W Bundled", "Motor"
         k_is_2w = is_2w_model or bool(re.search(r'type\s+of\s+vehicle\s*:\s*two[\s\-]*wheeler|two[\s\-]*wheeler\s+(?:package|liability|standalone)', low))
         if re.search(r'type\s+of\s+vehicle\s*:\s*private\s+car|\bcar\s+secure\b|liability\s+only\s*\(private\s+car\)', low):
             k_is_2w = False
@@ -4096,6 +4307,11 @@ def get_intermediary(text, company):
         if m_ta_ag:
             cand = _guard_ag(m_ta_ag.group(1))
             if cand: return cand
+    if 'universal sompo' in comp_lower and re.search(r'COMPLETE\s+HEALTHCARE\s+INSURANCE', text, re.IGNORECASE):
+        m_us_ag = re.search(r'Intermediary\s+Name\s*:\s*([A-Z][A-Z\s\.]{2,50}?)(?=\s{2,}|Marketing\s+Official|\n)', text)
+        if m_us_ag:
+            cand = _guard_ag(m_us_ag.group(1))
+            if cand: return cand
 
     # Tata AIG table: "Agent/Intermediary Name  Agent/Intermediary Code ...\n  agent name  AGCODE000001  9800000001"
     m = re.search(r'Agent/Intermediary\s+Name.*?\n\s*([A-Za-z][A-Za-z\s\.]{3,50}?)\s{2,}[A-Z0-9]{6,}', text)
@@ -4198,6 +4414,17 @@ def _fix_intermediary(s):
 
 def get_age(text):
     """Extract ages and return max age (for floater/family/group health policies)."""
+    # Explicit Members Details row (Universal Sompo Renewal Notice 13197)
+    m_mem_age = re.search(r'Members?\s+Details[\s\S]{0,400}?\b\d{2}/\d{2}/\d{4}\s+(\d{1,3})\s+[MF]\s+\w+', text, re.IGNORECASE)
+    if m_mem_age and 1 <= int(m_mem_age.group(1)) <= 100:
+        return m_mem_age.group(1)
+    # Explicit DOB on Tata AIG Travel (13455, 13456)
+    if re.search(r'tata\s+aig\s+travel\s+insurance', text, re.IGNORECASE):
+        m_dob = re.search(r'Date\s+of\s+Birth\s+(\d{2}/\d{2}/(\d{4}))', text, re.IGNORECASE)
+        if m_dob:
+            y = int(m_dob.group(2))
+            if 1920 <= y <= 2026:
+                return str(2026 - y)
     ages = []
     for m in re.finditer(r'\b(?:Age|AGE)\s*[:\-\/]?\s*(\d{1,3})\b', text):
         a = int(m.group(1))
