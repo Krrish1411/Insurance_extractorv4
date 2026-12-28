@@ -727,11 +727,14 @@ def get_policy_no(text, company):
     if m:
         return m.group(1).strip()
 
-    # HDFC Ergo Standalone OD Proposal Form fallback: "Proposal No. 202612010074852"
+    # HDFC Ergo Standalone OD / Proposal Form: check spaced 19-digit Policy No FIRST before Proposal No. fallback
     if 'hdfc' in comp_lower and re.search(r'Proposal\s+Form\s+cum\s+Transcript\s+Letter|Standalone\s+Motor\s+Own\s+Damage\s+Cover\s*-\s*Private\s+Car', text, re.IGNORECASE):
-        m_hd_pol = re.search(r'Policy\s*(?:No\.?|Number)\s*[:\-]?\s*(\d{10,20}(?:/\d{2}){0,2})\b', clean_text, re.IGNORECASE)
+        m_hd_pol = re.search(r'Policy\s*(?:No\.?|Number)\s*[:\-]?\s*(\d[\d\s]{10,24}\d(?:/\d{2}){0,2})\b', clean_text, re.IGNORECASE)
         if m_hd_pol:
-            return m_hd_pol.group(1).strip()
+            return re.sub(r'\s+', ' ', m_hd_pol.group(1)).strip()
+        m_hd_23 = re.search(r'\b(23\d{2}\s*\d{4}\s*\d{4}\s*\d{4}\s*\d{3})\b', clean_text)
+        if m_hd_23:
+            return re.sub(r'\s+', ' ', m_hd_23.group(1)).strip()
         m_hd_prop = re.search(r'Proposal\s+No\.?\s+(\d{12,18})\b', clean_text, re.IGNORECASE)
         if m_hd_prop:
             return m_hd_prop.group(1).strip()
@@ -2850,6 +2853,10 @@ def get_sum_insured(text):
             return clean_amount(m_ta_trv.group(1))
 
     # Universal Sompo Complete Healthcare Renewal Notice (13197): Members Details row ending in SI
+    if re.search(r'COMPLETE\s+HEALTHCARE\s+INSURANCE', text, re.IGNORECASE):
+        m_us_si = re.search(r'\bSelf\b[\s\S]{0,60}?\b(\d{5,8})\b', text, re.IGNORECASE)
+        if m_us_si:
+            return clean_amount(m_us_si.group(1))
     if 'universal sompo' in low and 'complete healthcare insurance' in low:
         m_us_mem_si = re.search(r'Members?\s+Details[\s\S]{0,400}?\b\d{2}/\d{2}/\d{4}\s+\d{1,3}\s+[MF]\s+\w+[^\n]*?\b([\d,]{5,9})\b', text, re.IGNORECASE)
         if m_us_mem_si:
@@ -3871,6 +3878,13 @@ def get_sub_product(text, company, od, tp, model="", cc=""):
     if 'hdfc' in comp_lower and re.search(r'standalone\s+motor\s+own\s+damage\s+cover\s*-\s*private\s+car', low):
         return "Motor - 4w SA OD", "Motor"
 
+    # ── SBI Misc D (POCMVMI) BEFORE generic commercial vehicle GVW bucket! ─
+    if 'sbi' in comp_lower and re.search(r'miscellaneous\s+vehicles|pocmvmi', low):
+        is_misc_tp = bool(re.search(r'liability\s*(?:only|policy)|act\s*only|\btp\s*schedule\b', low)) and not bool(
+            re.search(r'own\s+damage|package\s+policy', low)
+        )
+        return ("CV - Misc D SA Tp" if is_misc_tp else "CV - Misc D Package"), "Commercial"
+
     # Ignore IRDA / GST / Company / Hospital / Certificate registration numbers when detecting Motor!
     low_no_irda = re.sub(
         r'(?:irda|irdai|gst|cin|company|hospital|clinic|medical|certificate)\s*(?:reg\.?|registration)\s*(?:no\.?|number)?[^\n]{0,30}',
@@ -4049,11 +4063,6 @@ def get_sub_product(text, company, od, tp, model="", cc=""):
             return ("Motor - 2w SA OD" if is_2w_model else "Motor - 4w SA OD"), "Motor"
 
     # ── SBI General Motor Rules ───────────────────────────────────────────
-    if 'sbi' in comp_lower and re.search(r'miscellaneous\s+vehicles|pocmvmi', low):
-        is_misc_tp = bool(re.search(r'liability\s*(?:only|policy)|act\s*only|\btp\s*schedule\b', low)) and not bool(
-            re.search(r'own\s+damage|package\s+policy', low)
-        )
-        return ("CV - Misc D SA Tp" if is_misc_tp else "CV - Misc D Package"), "Commercial"
     if 'sbi' in comp_lower and 'private car' in low[:1800]:
         if 'stand-alone' in low[:1800] or 'standalone' in low[:1800]:
             return "Motor - 4w SA OD", "Motor"
@@ -4167,6 +4176,15 @@ def reconcile_premiums(sub_prod, prod, prems, text=""):
         if net_v > 0 and (od_v == 0 or od_v < net_v): od_v = net_v
         prems['tp'] = BLANK
         prems['od'] = str(int(round(od_v))) if od_v > 0 else BLANK
+
+    # 2b. Standalone Motor - PA (no OD, no TP — only Net / Gross / Comm)
+    elif sp == 'motor - pa':
+        if gross_v == 0 and net_v > 0:
+            gross_v = round(net_v * gst_mult, 2)
+        if net_v == 0 and gross_v > 0:
+            net_v = round(gross_v / gst_mult, 2)
+        prems['od'] = BLANK
+        prems['tp'] = BLANK
 
     # 3. Motor Package & CV Package
     elif 'package' in sp or prod in ('Motor', 'CV'):
