@@ -2871,10 +2871,13 @@ def get_sub_product(text, company, od, tp, model="", cc=""):
 
     # ── ICICI Health / Travel / SME FIRST (never let 3005/ regex catch Health!) ──
     if 'icici' in comp_lower or (not comp_lower and any(k in low for k in ('4172/', '4193', 'ic486', '4002/', '1021/', '4161', '3005/', '3001/', '3003/'))):
+        if 'compulsory personal accident' in low or 'cpa owner-driver' in low or 'cpa (owner-driver)' in low:
+            return "Motor - PA", "Motor"
         if '4193' in low:
             return "Health - Family ", "Health"
         if '4172/' in low or 'family shield' in low:
-            return ("Health - Family " if 'family' in low else "Health - Individual"), "Health"
+            is_floater = bool(re.search(r'\bfloater\b|\bfamily\s+floater\b', low))
+            return ("Health - Family " if is_floater else "Health - Indvidual"), "Health"
         if 'ic486' in low or 'individual travel' in low:
             return "Health - Travel", "Health"
         if '4002/' in low:
