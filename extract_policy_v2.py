@@ -2560,10 +2560,10 @@ def get_premiums(text, company, pages=None, col_text=""):
                 m = re.search(r'Total\s+own\s+damage\s+premium[^\n\d]{0,20}?(?:₹|INR|Rs\.?)?\s*([\d,]+\.?\d*)', zsrc, re.IGNORECASE)
                 if m: r['od'] = clean_amount(m.group(1))
             if not r['tp']:
-                m = re.search(r'(?:Total\s+liability\s+premium|Total\s+Act\s+Premium|Liability\s+Premium\s*\(B\)|Total\s+TP\s+Premium)[^\n\d]{0,25}?(?:₹|INR|Rs\.?)?\s*([\d,]+\.?\d*)', zsrc, re.IGNORECASE)
+                m = re.search(r'(?:TOTAL\s+SECTION\s+I\s*,\s*II\s+AND\s+III\s+PREMIUM|Total\s+liability\s+premium|Total\s+Act\s+Premium|Liability\s+Premium\s*\(B\)|Total\s+TP\s+Premium)[^\n\d]{0,25}?(?:₹|INR|Rs\.?)?\s*([\d,]+\.?\d*)', zsrc, re.IGNORECASE)
                 if m: r['tp'] = clean_amount(m.group(1))
             if not r['net']:
-                m = re.search(r'(?:Package\s+premium\s*(?:\(A\+B\))?|Net\s+Premium\s*(?:\(A\+B\))?)[^\n\d]{0,20}?(?:₹|INR|Rs\.?)?\s*([\d,]+\.?\d*)', zsrc, re.IGNORECASE)
+                m = re.search(r'(?:TOTAL\s+PREMIUM\s*\(\s*SECTION\s+I\s*\+\s*II\s*\+\s*III\s*\+\s*IV\s*\)|Package\s+premium\s*(?:\(A\+B\))?|Net\s+Premium\s*(?:\(A\+B\))?)[^\n\d]{0,20}?(?:₹|INR|Rs\.?)?\s*([\d,]+\.?\d*)', zsrc, re.IGNORECASE)
                 if m: r['net'] = clean_amount(m.group(1))
             if not r['gross']:
                 m = re.search(r'(?:Final\s+premium|Total\s+Policy\s+Premium)[^\n\d]{0,20}?(?:₹|INR|Rs\.?)?\s*([\d,]+\.?\d*)', zsrc, re.IGNORECASE)
