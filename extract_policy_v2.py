@@ -848,6 +848,34 @@ def get_start_date(text, company, pages=None):
         if hits_d:
             return min(hits_d).strftime("%d/%m/%Y")
 
+    # ICICI Health: "Policy Start Date & Time   December 25, 2026, 00:00 hrs" (must run before Stamp Duty date!)
+    if 'icici' in (company or '').lower():
+        m_ic_st = re.search(
+            r'Policy\s+Start\s+Date\s*(?:&\s*Time)?[^\n]{0,80}?([A-Za-z]{3,9}\s+\d{1,2},?\s*\d{4}|\d{2}[-/][A-Za-z]{3}[-/]\d{4}|\d{2}/\d{2}/\d{4})',
+            clean, re.IGNORECASE
+        )
+        if m_ic_st:
+            _raw_st = re.sub(r'\s+', ' ', m_ic_st.group(1).strip())
+            d = fmt_date(_raw_st)
+            if not d:
+                for _bfmt in ("%B %d, %Y", "%B %d %Y", "%b %d, %Y", "%b %d %Y"):
+                    try:
+                        d = datetime.strptime(_raw_st, _bfmt).strftime("%d/%m/%Y")
+                        break
+                    except Exception:
+                        pass
+            if d: return d
+
+    # Cholamandalam: "Period of Insurance : from 21 / 12 / 2026" (allow spaces around /)
+    if 'cholamandalam' in (company or '').lower():
+        m_ch_st = re.search(
+            r'Period\s+of\s+Insurance\s*:?\s*from\s+(\d{2}\s*[/-]\s*\d{2}\s*[/-]\s*\d{4})',
+            clean, re.IGNORECASE
+        )
+        if m_ch_st:
+            d = fmt_date(re.sub(r'\s+', '', m_ch_st.group(1)))
+            if d: return d
+
     # Bajaj / Universal Sompo / SBI / Chola / ICICI explicit Period of Insurance
     for pat in [
         r'Period\s+of\s+Insurance\s*(?:-\s*Own\s+Damage)?\s*:?\s*(?:From\s*:?)?\s*(?:\d{1,2}:\d{2}(?::\d{2})?\s*(?:Hrs|hrs|hours)?\s*(?:of|on)?\s*)?(\d{1,2}[-/][A-Za-z]{3,4}[-/]\d{4}|\d{1,2}[-/]\d{1,2}[-/]\d{4}|[A-Za-z]{3,4}\s+\d{1,2},\s+\d{4})',
@@ -948,26 +976,26 @@ def get_expiry(text, company, start_date=None, pages=None):
         d = _valid_exp(m_shr.group(1))
         if d: return d
 
-    # Cholamandalam: "from 21/12/2026 ... to midnight on ... \n 20/12/2027" (allow right-column text before newline)
+    # Cholamandalam: "from 21 / 12 / 2026 ... to midnight on ... \n 20 / 12 / 2027" (allow spaces around / and right-column text)
     if 'cholamandalam' in (company or '').lower():
         m_ch_from_to = re.search(
-            r'from\s+(\d{2}[/-]\d{2}[/-]\d{4})[^\n]*to\s+midnight\s+on[^\n]*[\r\n]+\s*(\d{2}[/-]\d{2}[/-]\d{4})',
+            r'from\s+(\d{2}\s*[/-]\s*\d{2}\s*[/-]\s*\d{4})[^\n]*to\s+midnight\s+on[^\n]*[\r\n]+\s*(\d{2}\s*[/-]\s*\d{2}\s*[/-]\s*\d{4})',
             clean, re.IGNORECASE | re.DOTALL
         )
         if m_ch_from_to:
-            d = _valid_exp(m_ch_from_to.group(2))
+            d = _valid_exp(re.sub(r'\s+', '', m_ch_from_to.group(2)))
             if d: return d
-        ch_dates = [d for hit in re.findall(r'\b(\d{2}[/-]\d{2}[/-]\d{4})\b', clean[:3500]) if (d := _valid_exp(hit))]
-        m_ch = re.search(r'to\s+midnight\s+on[^\n]*[\r\n]+\s*(\d{2}[/-]\d{2}[/-]\d{4})', clean, re.IGNORECASE | re.DOTALL)
+        ch_dates = [d for hit in re.findall(r'\b(\d{2}\s*[/-]\s*\d{2}\s*[/-]\s*\d{4})\b', clean[:3500]) if (d := _valid_exp(re.sub(r'\s+', '', hit)))]
+        m_ch = re.search(r'to\s+midnight\s+on[^\n]*[\r\n]+\s*(\d{2}\s*[/-]\s*\d{2}\s*[/-]\s*\d{4})', clean, re.IGNORECASE | re.DOTALL)
         if m_ch:
-            d = _valid_exp(m_ch.group(1))
+            d = _valid_exp(re.sub(r'\s+', '', m_ch.group(1)))
             if d and (not ch_dates or _parse_dmy_dt(d) >= max(_parse_dmy_dt(x) for x in ch_dates)):
                 return d
         if ch_dates:
             return max(ch_dates, key=_parse_dmy_dt)
-        m_ch2 = re.search(r'Period\s+of\s+Insurance[^\n]{0,80}?to\s+(?:Midnight\s+of\s+)?(\d{2}[/-]\d{2}[/-]\d{4})', clean, re.IGNORECASE)
+        m_ch2 = re.search(r'Period\s+of\s+Insurance[^\n]{0,80}?to\s+(?:Midnight\s+of\s+)?(\d{2}\s*[/-]\s*\d{2}\s*[/-]\s*\d{4})', clean, re.IGNORECASE)
         if m_ch2:
-            d = _valid_exp(m_ch2.group(1))
+            d = _valid_exp(re.sub(r'\s+', '', m_ch2.group(1)))
             if d: return d
 
     # HDFC Health spaceless: "forperiodof23/12/2026\nto 22/12/2027"
@@ -1533,6 +1561,10 @@ def get_vehicle(text, company, pages=None):
             m_us_yr = re.search(r'\b(20\d{2}|19[5-9]\d)/\d{2}-\d{2}-\d{4}\b', text)
         if m_us_yr and mfg == PENDING:
             mfg = m_us_yr.group(1)
+        m_us_cng = re.search(r'\b(?:19|20)\d{2}(?:/\d{2}-\d{2}-\d{4})?\s+(CNG|LPG|DIESEL|PETROL|ELECTRIC|HYBRID)\b', text, re.IGNORECASE)
+        if m_us_cng and fuel == BLANK:
+            _uf = m_us_cng.group(1).upper()
+            fuel = _uf if _uf in ('CNG', 'LPG') else _uf.capitalize()
         if fuel == BLANK and re.search(r'\b\d{3,4}\s+20[0-2]\d\s+CNG\b', text, re.I):
             fuel = 'CNG'
 
@@ -2074,8 +2106,8 @@ def get_vehicle(text, company, pages=None):
                 make = g1
                 model = g2
 
-        # 2. Transcript single line format 'JUL/2024 HONDA ACTIVA 6G DLX 110 Petrol 2024'
-        m_trans = re.search(r'(?:[A-Z]+/\d{4}\s+)?(?:[A-Z]{2}[-\s]?\d{2}[-\s]?[A-Z]{1,3}[-\s]?\d{4}\s+)?(?:[A-Z]+/\d{4}\s+)?([A-Z0-9\s\-]{4,50}?)\s+(?:\(\d+\s*CC\)\s+)?(\d{2,4})\s+(?:0\s+)?(PETROL\(P\)|PETROL|DIESEL|ELECTRIC|CNG|LPG)', text_clean, re.IGNORECASE)
+        # 2. Transcript single line format 'JUL/2024 HONDA ACTIVA 6G DLX 110 Petrol 2024' (word boundary stops "2010\nElectrical"!)
+        m_trans = re.search(r'(?:[A-Z]+/\d{4}\s+)?(?:[A-Z]{2}[-\s]?\d{2}[-\s]?[A-Z]{1,3}[-\s]?\d{4}\s+)?(?:[A-Z]+/\d{4}\s+)?([A-Z0-9\s\-]{4,50}?)\s+(?:\(\d+\s*CC\)\s+)?(\d{2,4})\s+(?:0\s+)?(PETROL\(P\)|PETROL|DIESEL|ELECTRIC|CNG|LPG)\b', text_clean, re.IGNORECASE)
         if m_trans:
             make_model_str = m_trans.group(1).strip()
             cc_val = m_trans.group(2).strip()
@@ -2316,6 +2348,11 @@ def get_vehicle(text, company, pages=None):
     # EV / Electric vehicle fuel override (e.g. TIAGO EV, WINDSOR EV, ZS EV, COMET EV)
     if model != PENDING and re.search(r'\b(?:EV|ELECTRIC|BATTERY)\b', model, re.IGNORECASE) and not re.search(r'\bACTIVA\b', model, re.IGNORECASE):
         fuel = 'ELECTRIC'
+    # Safety guard: Bajaj/2W with ICE displacement (50-500 CC) and no explicit EV token is Petrol (fixes 13113 blank/Electric from "Electrical/Elec-")
+    if (fuel == BLANK or str(fuel).strip().lower() == 'electric') and 'bajaj' in comp_lower and str(cc).isdigit() and 50 <= int(cc) <= 500:
+        _bj_chk = re.sub(r'CNG\s*/\s*(?:LPG|PNG)\s+(?:Unit|Kit)', '', f"{model} {text[:2500]}", flags=re.IGNORECASE)
+        if not re.search(r'\b(?:EV|BATTERY|KWH|CNG|LPG|DIESEL)\b|electric\s+vehicle', _bj_chk, re.IGNORECASE):
+            fuel = 'Petrol'
 
     return make, model, fuel, cc, mfg
 
@@ -2439,6 +2476,20 @@ def get_ncb(text, company="", pages=None):
 
     # Universal Sompo: check current-year OD schedule NCB first (ignore Previous / Expiring / Prev. lines!)
     if 'universal' in comp_low or 'sompo' in comp_low:
+        # 1) USGI Nominee/NCB% table row: "NOMINEE FOR OWNER DRIVER ... NCB%\n... 45" (13735)
+        m_us_nom_ncb = re.search(r'NOMINEE\s+FOR\s+OWNER\s+DRIVER[^\n]*NCB\s*%[^\n]*\n[^\n]*?\b(0|20|25|35|45|50)\s*$', text, re.IGNORECASE | re.MULTILINE)
+        if m_us_nom_ncb:
+            return m_us_nom_ncb.group(1)
+        # 2) USGI OD-ratio fallback when "Less: No Claim Bonus (%) 934" omits the % value (13330: 934/3734 = 25%)
+        m_us_od = re.search(r'OWN\s+DAMAGE\s+PREMIUM\s*\(A\)\s*([\d,]+(?:\.\d{2})?)', text, re.IGNORECASE)
+        m_us_ncb_amt = re.search(r'Less:\s*No\s*Claim\s*Bonus\s*\(\s*%\s*\)\s*([\d,]+(?:\.\d{2})?)', text, re.IGNORECASE)
+        if m_us_od and m_us_ncb_amt:
+            _od_v, _ncb_v = safe_float(m_us_od.group(1)), safe_float(m_us_ncb_amt.group(1))
+            if _od_v > 0 and _ncb_v > 0:
+                _pct = round((_ncb_v / _od_v) * 100.0)
+                for _slab in (20, 25, 35, 45, 50):
+                    if abs(_pct - _slab) <= 1:
+                        return str(_slab)
         for _us_src in (schedule_text, text):
             us_cur_lines = "\n".join(
                 ln for ln in _us_src.splitlines()
@@ -4655,6 +4706,21 @@ def _fix_intermediary(s):
 
 def get_age(text):
     """Extract ages and return max age (for floater/family/group health policies)."""
+    # 1) Explicit Tata AIG Health Card / Insured Persons Details table (13651 -> 26, avoids proposer DOB 49)
+    m_hc_age = re.search(r'Age\s*\(\s*in\s*Years\s*\)\s*:\s*(\d{1,3})\b', text, re.IGNORECASE)
+    if m_hc_age and 1 <= int(m_hc_age.group(1)) <= 100:
+        return m_hc_age.group(1)
+    m_ins_row = re.search(r'Insured\s+Persons\s+Details[\s\S]{0,300}?\b\d{2}/\d{2}/(?:19|20)\d{2}\s+(\d{1,3})\s+(?:Self|Son|Daughter|Spouse|Father|Mother)\b', text, re.IGNORECASE)
+    if m_ins_row and 1 <= int(m_ins_row.group(1)) <= 100:
+        return m_ins_row.group(1)
+    # 2) ICICI Health member table with DD-Mon-YYYY DOB + Age (13551 -> eldest 44)
+    ic_member_ages = [
+        int(m.group(1))
+        for m in re.finditer(r'\b\d{1,2}-[A-Za-z]{3}-(?:19|20)\d{2}\s+(\d{1,2})\s+\d{1,2}\s+\d{1,2}-[A-Za-z]{3}-(?:19|20)\d{2}\s+(?:Male|Female)\b', text, re.IGNORECASE)
+        if 1 <= int(m.group(1)) <= 100
+    ]
+    if ic_member_ages:
+        return str(max(ic_member_ages))
     # Explicit Members Details row (Universal Sompo Renewal Notice 13197)
     m_mem_age = re.search(r'Members?\s+Details[\s\S]{0,400}?\b\d{2}/\d{2}/\d{4}\s+(\d{1,3})\s+[MF]\s+\w+', text, re.IGNORECASE)
     if m_mem_age and 1 <= int(m_mem_age.group(1)) <= 100:
