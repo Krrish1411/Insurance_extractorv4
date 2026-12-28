@@ -39,7 +39,9 @@ def build_mis_row(d, policy_type="Fresh", agent_code="", vlookup_formula="", off
         sum_idv_val = ""
 
     ncb_val = d.get('ncb', BLANK)
-    if d.get('prod') in ("Motor", "Commercial") and "package" in sub_prod.lower():
+    if 'tp' in sub_prod.lower():
+        ncb_val = BLANK
+    elif d.get('prod') in ("Motor", "Commercial") and "package" in sub_prod.lower():
         if not str(ncb_val or "").strip() or str(ncb_val).strip().lower() in ("no ncb", "nil", "na", "n/a", "none", "0", "0%"):
             ncb_val = "0"
 
@@ -48,7 +50,7 @@ def build_mis_row(d, policy_type="Fresh", agent_code="", vlookup_formula="", off
         bank_val = d.get('bank_name', BLANK)
         chq_no_val = d.get('chq_no', BLANK)
         chq_date_val = d.get('chq_date', BLANK)
-        chq_amt_val = d.get('chq_amount', BLANK)
+        chq_amt_val = str(d.get('chq_amount') or '').strip() or d.get('total_pre', BLANK)
     elif pay_mode == 'CASH':
         bank_val = 'CASH'
         chq_no_val = BLANK

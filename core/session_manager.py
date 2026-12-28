@@ -100,11 +100,18 @@ class SessionManager:
             if not fields.get("portal_fuel") or fields.get("portal_fuel") == "Petrol+CNG":
                 fields["portal_fuel"] = fuel_val
 
-        # Sync Package NCB = "0" rule
-        if fields.get("prod") in ("Motor", "Commercial") and "package" in sp_low:
+        # Sync TP NCB blank / Package NCB = "0" rule
+        is_tp_sub = ("sa tp" in sp_low or "liability" in sp_low or "tp only" in sp_low or re.search(r"\btp\b", sp_low) is not None)
+        if is_tp_sub:
+            fields["ncb"] = ""
+        elif fields.get("prod") in ("Motor", "Commercial") and "package" in sp_low:
             ncb_clean = str(fields.get("ncb") or "").strip()
             if not ncb_clean or ncb_clean.lower() in ("no ncb", "nil", "na", "n/a", "none", "0", "0%"):
                 fields["ncb"] = "0"
+
+        if str(fields.get("payment_mode") or "").strip().upper() == "CHEQUE":
+            if not str(fields.get("chq_amount") or "").strip() and str(fields.get("total_pre") or "").strip():
+                fields["chq_amount"] = fields["total_pre"]
 
         quote_blank = bool(file_rec.get("quote_blank_excel"))
         file_rec["mis_row"] = build_mis_row(
@@ -499,6 +506,7 @@ class SessionManager:
 
         cur_prod = str(fields.get("prod") or "").strip()
         cur_sub_low = str(fields.get("sub_product") or "").strip().lower()
+        is_tp_sub = ("sa tp" in cur_sub_low or "liability" in cur_sub_low or "tp only" in cur_sub_low or re.search(r"\btp\b", cur_sub_low) is not None)
 
         if cur_prod != "Health":
             hm = fields.get("health_members")
@@ -513,15 +521,16 @@ class SessionManager:
         if cur_prod in ("Motor", "Commercial"):
             if not str(fields.get("discount") or "").strip() and mp.get("discount"):
                 fields["discount"] = mp["discount"]
-            if not str(fields.get("ncb") or "").strip() and mp.get("ncb_hint"):
+            if not is_tp_sub and not str(fields.get("ncb") or "").strip() and mp.get("ncb_hint"):
                 fields["ncb"] = mp["ncb_hint"]
         elif cur_prod == "Health":
             if not str(fields.get("age") or "").strip() and mp.get("age_hint"):
                 fields["age"] = mp["age_hint"]
 
         if changed_field == "sub_product":
-            if "sa tp" in cur_sub_low or "liability" in cur_sub_low or "tp only" in cur_sub_low:
+            if is_tp_sub:
                 fields["sum_idv"] = "0"
+                fields["ncb"] = ""
             elif str(fields.get("sum_idv") or "").strip() in ("", "0"):
                 raw_idv = str(raw.get("sum_idv") or "").strip()
                 if raw_idv and raw_idv != "0":

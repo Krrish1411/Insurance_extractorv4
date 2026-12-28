@@ -1015,6 +1015,7 @@ function commitSearchableValue(fileId, fieldKey, val) {
           p.fields.chq_amount = p.fields.total_pre;
           const chqAmtInput = document.getElementById(`input-${fileId}-chq_amount`);
           if (chqAmtInput) chqAmtInput.value = p.fields.total_pre;
+          syncFieldBackend(fileId, 'chq_amount', p.fields.chq_amount);
         }
       } else {
         chequeBox.style.display = 'none';

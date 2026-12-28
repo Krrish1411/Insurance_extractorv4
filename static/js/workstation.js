@@ -783,7 +783,8 @@ function recomputeLocalMisRow(p) {
 
   const isPkg = (f.prod === 'Motor' || f.prod === 'Commercial') && (f.sub_product || '').toLowerCase().includes('package');
   let ncbVal = String(f.ncb || '').trim();
-  if (isPkg && (!ncbVal || /^(no\s*ncb|nil|na|n\/a|none|0%?)$/i.test(ncbVal))) ncbVal = '0';
+  if (isTp) ncbVal = '';
+  else if (isPkg && (!ncbVal || /^(no\s*ncb|nil|na|n\/a|none|0%?)$/i.test(ncbVal))) ncbVal = '0';
 
   const payMode = String(f.payment_mode || 'ONLINE').trim().toUpperCase();
   let bankVal = '';
@@ -795,7 +796,7 @@ function recomputeLocalMisRow(p) {
     bankVal = f.bank_name || '';
     chqNo = f.chq_no || '';
     chqDate = f.chq_date || '';
-    chqAmt = f.chq_amount || '';
+    chqAmt = f.chq_amount || f.total_pre || '';
   } else if (payMode === 'CASH') {
     bankVal = 'CASH';
   }

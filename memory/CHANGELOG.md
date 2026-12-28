@@ -2,6 +2,10 @@
 
 *(Keep only the latest 10 entries; newest at top.)*
 
+## 2026-12-28 (7) — Hotfix: Cheque Amount Fallback & TP Conversion NCB Blank
+- **Cheque Amount Excel Sync (`core/mis_builder.py`, `core/session_manager.py`, `static/js/card_renderer.js`, `static/js/workstation.js`):** Defaulted blank `chq_amount` to `total_pre` for `CHEQUE` rows (both backend Col Z and local preview), and called `syncFieldBackend(fileId, 'chq_amount', ...)` when switching `payment_mode` to `CHEQUE`.
+- **TP NCB Blank (`core/mis_builder.py`, `core/session_manager.py`, `static/js/workstation.js`):** Cleared `ncb` and skipped `ncb_hint` backfill whenever `sub_product` is TP (`sa tp`, `liability`, `tp only`, or `\btp\b`), while keeping Motor/Commercial Package `NCB = "0"` intact.
+
 ## 2026-12-28 (6) — AI Audit Phase 3: 1-Click Dashboard, Live Fix Status & Pending Re-Extract
 - **Dashboard Routes (`core/ai_audit_engine.py`, `routes/ai_audit_routes.py`):** Added `GET /audit`, `GET /api/ai-audit/run/<run_id>/status`, `GET /api/ai-audit/run/<run_id>/batch-prompt/<batch_id>`, `POST /api/ai-audit/run/<run_id>/refresh-pending`, and `POST /api/ai-audit/run/<run_id>/export-fix-pack` (`extractor_fix_pack.json`).
 - **Light-First Dashboard (`templates/audit.html`, `static/js/audit_dashboard.js`, `templates/index.html`):** Built zero-CDN Light/Dark dashboard with 3-step workflow strip, batch pills (1-click Copy Prompt & Refresh), 7-bucket fault filter chips (default `All Action Needed`), XSS-safe diff table with 1-click Open PDF/Gmail, deferred Fix-Pack bar, and header link from `index.html`.
@@ -43,6 +47,3 @@
 
 ## 2026-12-19 (6) — Fix `msg with ID` & Accepted `CO` in Batch + Multi-Entry Replies
 - **Batch IDs Reply Fix (`extension/gmail_content.js`):** Ensured `startBatchSendUniqueIds()` appends `uid_extra_msg` and accepted `CO = <actual>` for both single and grouped multi-entry (`N ENTRY` Travel) threads, matching single `Insert Unique ID`.
-
-## 2026-12-19 (5) — Phase 5: Dec 15+ Benchmark Queue Generated
-- **Benchmark Queue (`data/dec15_benchmark_queue.json`, gitignored):** Generated **140 clean post-Dec 15 items** from `DEC 26 SHEET (1).xlsx` (skipped Row 391 — duplicate/invalid entry): Bajaj 79, Tata AIG 19, Go Digit 12, Zuno 7, ICICI 4, Liberty 4.
