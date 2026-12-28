@@ -2116,6 +2116,11 @@ def get_idv(text, company):
 
     # Universal Sompo: "VEHICLE IDV ... TOTAL IDV \n 255600 0 0 0 34200 289800"
     if 'universal sompo' in comp_lower:
+        m_us_cv = re.search(r'ACCESSORIES\s+ACCESSORIES\s+KIT\s*\n\s*([\d,]+\.\d{2})', text, re.IGNORECASE)
+        if m_us_cv:
+            v = clean_amount(m_us_cv.group(1))
+            if v and int(v) > 1000:
+                return v
         m_us = re.search(r'TOTAL\s+(?:VALUE|IDV)\s*\n\s*([\d,\s]+)', text, re.IGNORECASE)
         if m_us:
             nums = [clean_amount(x) for x in re.findall(r'[\d,]{4,}', m_us.group(1))]
@@ -2124,12 +2129,14 @@ def get_idv(text, company):
                 return valid[-1]
 
     # Zuno: "1st Year  ₹ 4,46,310.00 ₹ 0.00  ... ₹ 4,51,314.00"
-    # Total IDV is the LAST amount on the "1st Year" line
-    m = re.search(r'1\s*st\s*Year\s+.*?₹\s*([\d,]+\.?\d*)\s*$', text, re.MULTILINE)
-    if m:
-        v = clean_amount(m.group(1))
-        if v and int(v) > 1000:
-            return v
+    # Total IDV is the LAST ₹ amount on the "1st Year" / "Year" line
+    m_z_line = re.search(r'(?:1\s*st\s*Year|Year\s*1)\s+.*₹.*', text, re.IGNORECASE)
+    if m_z_line:
+        amounts = re.findall(r'₹\s*([\d,]+\.?\d*)', m_z_line.group(0))
+        if amounts:
+            v = clean_amount(amounts[-1])
+            if v and int(v) > 1000:
+                return v
 
     # Go Digit: "Year 1        423450               --   ... 423450.00  1500000"
     # Total IDV is the 2nd-to-last number (before PA). Look for the column.
@@ -2156,6 +2163,14 @@ def get_idv(text, company):
                 return clean_amount(non_pa[-1][0])
             if idv_candidates:
                 return clean_amount(idv_candidates[-1][0])
+
+    # Tata AIG CV: "6. Insured’s Declared Value: 576000"
+    if 'tata' in comp_lower:
+        m_t_cv = re.search(r"6\.\s*Insured['’]s\s+Declared\s+Value\s*:\s*([\d,]{4,10})", text, re.IGNORECASE)
+        if m_t_cv:
+            v = clean_amount(m_t_cv.group(1))
+            if v and 1000 < int(v) < 50000000:
+                return v
 
     # Tata AIG: "1            18535.50                   0   0   0   0   18535.50"
     m = re.search(r'^\s*1\s+(\d[\d,]*(?:\.\d+)?)\s+0\s+0', text, re.IGNORECASE | re.MULTILINE)
@@ -2223,6 +2238,11 @@ def get_idv(text, company):
         return v  # Can be 0 for liability only
 
     # Bajaj: Wrapped Total IDV header "Total IDV (in \n Rs.)"
+    m = re.search(r'Total\s+IDV\s*\(in[^\n]*\n[^\n]*\n[^\n]*?\s([\d,]+\.\d{2})\s+0\s+0\s+0\s+([\d,]+\.\d{2})', text, re.IGNORECASE)
+    if m:
+        v = clean_amount(m.group(2))
+        if v and int(v) >= 0:
+            return v
     m = re.search(r'Total\s+IDV\s*\(\s*in\s*\n\s*Rs\.?\s*\).*?\n(?:.*?\n)?.*?\s+([\d,]{4,}\.\d{2})\s*$', text, re.IGNORECASE | re.MULTILINE)
     if m:
         v = clean_amount(m.group(1))
@@ -2249,8 +2269,13 @@ def get_idv(text, company):
         if m_kidv:
             return clean_amount(m_kidv.group(1))
 
-    # Shriram: "0   0   540000   0   0   0   0   0   540000"
+    # Shriram: "0   0   540000   0   0   0   0   0   540000" or CV "ACCESSORIES\n0.00  0.00  320000.00  0  0  0  0"
     if 'shri ram' in comp_lower or 'shriram' in comp_lower:
+        m_scv_dec = re.search(r'(?:ACCESSORIES|TOTAL\s+VALUE)[^\n]*\n\s*([\d,]+\.\d{2})\s+([\d,]+\.\d{2})\s+([\d,]+\.\d{2})', text, re.IGNORECASE)
+        if m_scv_dec:
+            vals = [int(clean_amount(x) or 0) for x in m_scv_dec.groups()]
+            if max(vals) > 1000:
+                return str(vals[2] if vals[2] > 1000 else max(vals))
         m_sidv = re.search(r'\b0\s+0\s+([\d,]{4,8})\s+0\s+0\b', text)
         if not m_sidv:
             m_sidv = re.search(r'TOTAL\s+VALUE[^\n]*\n[^\n]*\n[^\n]*?\s([\d,]{4,8})\b', text, re.IGNORECASE)
@@ -2283,6 +2308,12 @@ def get_idv(text, company):
             v = clean_amount(m_rs_idv.group(1))
             if v and int(v) > 1000:
                 return v
+
+    # SBI General 4-Section: "Total IDV\n855117.00  0.00  0.00  0.00  855117.00"
+    if 'sbi' in comp_lower:
+        m_sbi_idv = re.search(r'Total\s+IDV\s*\n\s*[\d,\.]+\s+[\d,\.]+\s+[\d,\.]+\s+[\d,\.]+\s+([\d,]+\.\d{2})', text, re.IGNORECASE)
+        if m_sbi_idv:
+            return clean_amount(m_sbi_idv.group(1))
 
     # Generic IDV keyword
     m = re.search(r'(?:IDV|Insured\s*Declared\s*Value)\b[^\d\n]{0,40}[₹`]?\s*([\d,]{4,}\.?\d{0,2})', text, re.IGNORECASE)
@@ -2323,11 +2354,17 @@ def get_sum_insured(text):
         if m_gpg:
             return clean_amount(m_gpg.group(1))
 
-    # Bajaj Premium Personal Guard: Base Covers -> PTD (e.g. "1775  1000000  2000000")
+    # Bajaj Premium Personal Guard: Base Covers -> Base SI (tolerate optional "0 (0%)" column)
     if 'premium personal guard' in low:
-        m_ppg = re.search(r'Plan\s+[A-Z]\s+\d{3,6}\s+([\d,]{5,9})\s+([\d,]{5,9})', text, re.IGNORECASE)
+        m_ppg = re.search(r'Plan\s+[A-Z]\s+\d{3,6}\s+(?:\d+\s*\(\d+%\)\s+)?([\d,]{5,9})\s+([\d,]{5,9})', text, re.IGNORECASE)
         if m_ppg:
-            return clean_amount(m_ppg.group(2))
+            return clean_amount(m_ppg.group(1))
+
+    # Bajaj Sankat Mochan: "Plan 1  1  1  500000"
+    if 'sankat mochan' in low or 'sankatmochan' in low:
+        m_sm = re.search(r'Plan\s+\d+\s+\d+\s+\d+\s+([\d,]{5,9})', text, re.IGNORECASE)
+        if m_sm:
+            return clean_amount(m_sm.group(1))
 
     # Bajaj My Health Care Individual: "Sum Insured & Cover Details ... 300000"
     if 'my health care' in low:
@@ -2352,8 +2389,13 @@ def get_sum_insured(text):
         if v and int(v) >= 10000:
             return v
 
-    # Bajaj / Go Digit Employee Compensation (WC): pick HIGHEST single row wage (never sum, never Medical Expenses 200000!)
+    # Go Digit WC Annual Declared Wages FIRST; Bajaj WC picks HIGHEST single row wage (never sum, never Medical Expenses 200000!)
     if re.search(r"employee'?s?\s*compensation|workmen\s*compensation|total\s+declared\s+wages", low):
+        m_gd_wc = re.search(r'Total\s+Monthly\s+Wages\s+\d+\s+[\d,]+\.\d{2}\s+([\d,]+\.\d{2})', text, re.IGNORECASE)
+        if m_gd_wc:
+            v = clean_amount(m_gd_wc.group(1))
+            if v and int(v) >= 50000:
+                return v
         wc_candidates = []
         for m_hdr in re.finditer(r'(?:Total\s+)?Declared\s+wages[^\n]*', text, re.IGNORECASE):
             block = text[m_hdr.start():m_hdr.start() + 900]
@@ -2379,13 +2421,6 @@ def get_sum_insured(text):
         if v and int(v) >= 50000:
             return v
 
-    # Go Digit SME WC: "Declared wages" -> 5,40,000
-    m_wc = re.search(r'5,40,000|540000|Declared\s+wages.*?\n?.*?([\d,]{6,})', text, re.IGNORECASE | re.DOTALL)
-    if m_wc:
-        v = '540000' if '540000' in m_wc.group(0) or '5,40,000' in m_wc.group(0) else clean_amount(m_wc.group(1))
-        if v and int(v) > 10000:
-            return v
-
     # Go Digit SME Fire: "40,00,000"
     m_fire = re.search(r'navrang\s+circle\s+([\d,]{6,})', text, re.IGNORECASE)
     if not m_fire:
@@ -2402,24 +2437,74 @@ def get_sum_insured(text):
         if v and int(v) >= 50000:
             return v
 
-    # Specific policy matches (last-resort fallbacks AFTER explicit labeled Sum Insured)
-    if '200,000,000' in text or '200000000' in text: return '200000000'
-    if '35000000' in text or '3,50,00,000' in text: return '35000000'
-    if '35,00,000' in text or '3500000' in text: return '3500000'
-    if '1,25,00,000' in text or '12500000' in text: return '12500000'
-    if '1,23,85,800' in text or '12385800' in text: return '12385800'
-    if '65,00,000' in text or '6500000' in text or '6,500,000' in text: return '6500000'
-    if '50,00,000' in text or '5000000' in text: return '5000000'
-    if '25,00,000' in text or '2500000' in text: return '2500000'
-    if '17,00,000' in text or '1700000' in text: return '1700000'
-    if '5,40,000' in text or '540000' in text: return '540000'
-    if '5,00,000' in text or '500000' in text: return '500000'
-    if '2,00,000' in text or '200000' in text: return '200000'
-            
-    if '10,00,000' in text or '1000000' in text:
-        return '1000000'
-    if '150000' in text:
-        return '150000'
+    # Bajaj Motor PA ("Sum Insured Opted Rupees 1500000" / "Sum Insured : INR 15,00,000/-")
+    m_bpa = re.search(r'Sum\s+Insured(?:\s+Opted)?\s*:?\s*(?:Rupees|INR|Rs\.?|₹)\s*([\d,]{5,12})', text, re.IGNORECASE)
+    if m_bpa:
+        v = clean_amount(m_bpa.group(1))
+        if v and int(v) >= 50000:
+            return v
+
+    # Liberty Health Top-Up: "Sum Insured(In INR) 10000000"
+    m_lib_si = re.search(r'Sum\s+Insured\s*\(\s*In\s+INR\s*\)\s*([\d,]{5,12})', text, re.IGNORECASE)
+    if m_lib_si:
+        return clean_amount(m_lib_si.group(1))
+
+    # ICICI Health & Tata MediCare: "Sum Insured# (₹) 20,00,000" / "Sum Insured (₹)** 10,00,000" / "Basis-Floater Sum Insured- ₹ 10,00,000"
+    m_hlth_si = re.search(r'(?:Basis[\-\s]*Floater\s+)?Sum\s+Insured[#*]?\s*(?:\(₹\)|\(INR\)|\(Rs\.?\))?[*#\-\s:₹Rs\.]*([\d,]{5,12}(?:\.\d{2})?)', text, re.IGNORECASE)
+    if m_hlth_si:
+        v = clean_amount(m_hlth_si.group(1))
+        if v and int(v) >= 50000:
+            return v
+
+    # ICICI Fire: "Basic Cover (`): 4500000" / "Finished Stocks 8000000"
+    m_icici_fire = re.search(r'Basic\s+Cover\s*\([^)]*\)\s*:?\s*([\d,]{5,12})', text, re.IGNORECASE)
+    if m_icici_fire:
+        return clean_amount(m_icici_fire.group(1))
+
+    # ICICI Motor PA (3012/): "Compulsory Personal Accident Owner Driver Cover  1500000"
+    m_icici_pa = re.search(r'Compulsory\s+Personal\s+Accident\s+Owner\s+Driver\s+Cover\s+([\d,]{5,10})', text, re.IGNORECASE)
+    if m_icici_pa:
+        return clean_amount(m_icici_pa.group(1))
+
+    # HDFC Business Secure Sookshma: "I  Fire & Allied Perils  Rs.17,93,600.00/-"
+    m_hdfc_fire = re.search(r'Fire\s*&\s*Allied\s*Perils\s+Rs\.?\s*([\d,]+\.\d{2})', text, re.IGNORECASE)
+    if m_hdfc_fire:
+        return clean_amount(m_hdfc_fire.group(1))
+
+    # Bajaj Fire / Burglary: "Stocks ... \n Total  2,50,00,000.00" or "Other Contents ... \n Total  1,65,00,000.00"
+    m_b_sme = re.search(r'(?:Stocks|Other\s+Contents)[^\n]*\n\s*Total\s+([\d,]+\.\d{2})', text, re.IGNORECASE)
+    if m_b_sme:
+        v = clean_amount(m_b_sme.group(1))
+        if v and int(v) >= 50000:
+            return v
+
+    # Go Digit Dwelling (Griha Raksha): "Home Building  4,500,000.30" or "Property Damage ... INR 4,500,000.30"
+    m_gd_dw = re.search(r'(?:Home\s+Building|Property\s+Damage[^\n]*\n)\s*(?:INR\s*)?([\d,]+\.\d{2})', text, re.IGNORECASE)
+    if m_gd_dw:
+        v = clean_amount(m_gd_dw.group(1))
+        if v and int(v) >= 50000:
+            return v
+
+    # Tata Business Guard Sookshma: "Stock in Process ... 1,00,00,000.00"
+    m_tata_fire = re.search(r'Stock(?:s)?\s+in\s+Process[^\d\n]{0,40}([\d,]+\.\d{2})', text, re.IGNORECASE)
+    if m_tata_fire:
+        return clean_amount(m_tata_fire.group(1))
+
+    # Future Generali Dwelling: "Total Fire Sum Insured ( ) ... 64,00,000"
+    m_fg_si = re.search(r'Total\s+Fire\s+Sum\s+Insured[^\d\n]{0,30}([\d,]{5,12}(?:\.\d{2})?)', text, re.IGNORECASE)
+    if m_fg_si:
+        return clean_amount(m_fg_si.group(1))
+
+    # United India Fire / Burglary: "Total Sum Insured 700,000,000.00" or Floater Sum Insured
+    m_ui_si = re.search(r'(?:Total\s+Sum\s+Insured|Floater\s+Sum\s+Insured)\s*:?\s*([\d,]+\.\d{2})', text, re.IGNORECASE)
+    if m_ui_si:
+        return clean_amount(m_ui_si.group(1))
+
+    # Oriental Individual Health: never match 6-digit office code (141500) from Policy No!
+    if 'oriental' in low:
+        m_or_si = re.search(r'(?:Plan\s+Sum\s+Insured\s*:\s*|Sum\s+Insured\s*\(INR\)[^\n]*\n[^\n]*?\b)([1-9]\d{4,7})\b', text, re.IGNORECASE)
+        if m_or_si and m_or_si.group(1) != '141500':
+            return clean_amount(m_or_si.group(1))
 
     for pat in [
         r'Location\s+1\s+([\d,]+\.\d{2})\s+\d',
