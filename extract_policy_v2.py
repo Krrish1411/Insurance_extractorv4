@@ -1330,6 +1330,17 @@ def get_vehicle(text, company, pages=None):
     # ── Go Digit ──────────────────────────────────────────────────────────
     if 'digit' in comp_lower:
         if make == PENDING or model == PENDING:
+            # New POLICY SNAPSHOT layout: "Make TVS Model JUPITER" / "Make KIA Model SELTOS" (never eat 3-letter makes!)
+            m_snap_mm = re.search(
+                r'\bMake\s+([A-Z][A-Z0-9\s&\.\-]{1,30}?)\s+Model\s+([A-Z0-9][A-Z0-9\s\.\-\(\)/]{1,35}?)(?:\n|\s{2,}|$)',
+                text
+            )
+            if m_snap_mm:
+                if make == PENDING:
+                    make = m_snap_mm.group(1).strip()
+                if model == PENDING:
+                    model = m_snap_mm.group(2).strip()
+        if make == PENDING or model == PENDING:
             m_make = re.search(r'Make\s+(?:[A-Za-z0-9_-]{1,3}\s+)*([A-Z][A-Z\s&]+?)(?:\s{3,}|\n|Model|Type|Electrical)', text, re.IGNORECASE)
             if not m_make:
                 m_make = re.search(r'Make\s*\n+\s*([A-Z][A-Z\s&]+?)\s{3,}Model', text, re.IGNORECASE)
@@ -1360,9 +1371,11 @@ def get_vehicle(text, company, pages=None):
             if m:
                 cc = m.group(1)
 
-        # Go Digit Mfg Year (handles both "Year of Manufacture 2022" and wrapped "Manufacturing 2018/--")
+        # Go Digit Mfg Year (handles "Year of Manufacture 2022", wrapped "Manufacturing 2018/--", and POLICY SNAPSHOT "Month / Year of Registration 2022")
         if mfg == PENDING:
             m = re.search(r'Year\s+of\s+Manufacture\s*[:\-]?\s*(20\d{2}|19[5-9]\d)\b', text, re.IGNORECASE)
+            if not m:
+                m = re.search(r'Month\s*/\s*Year\s+of\s+Registration\s+(?:\d{1,2}[/\-])?(20\d{2}|19[5-9]\d)\b', text, re.IGNORECASE)
             if not m:
                 m = re.search(r'\bManufacturing\s+(20\d{2}|19[5-9]\d)(?:/--|\b)', text, re.IGNORECASE)
             if not m:
@@ -2103,11 +2116,20 @@ def get_idv(text, company):
 
     # ── Go Digit ──────────────────────────────────────────────────────────
     if 'digit' in comp_lower:
-        m = re.search(r'Total\s+IDV.*?\s+([\d,]{5,}(?:\.\d{2})?)', text, re.IGNORECASE)
+        # Strict match: never cross over "Final Premium" when Total IDV is blank on SA TP policies!
+        m = re.search(r'Total\s+IDV\s*(?:`|₹|Rs\.?|INR)?\s*([\d,]{4,}(?:\.\d{2})?)', text, re.IGNORECASE)
         if m:
             v = clean_amount(m.group(1))
             if v and int(v) > 1000:
                 return v
+        # Fallback for old Go Digit Vehicle IDV table ("Year 1 223860 ... 223860.00")
+        m_y1 = re.search(r'Year\s*1\s+([\d,]{4,}(?:\.\d{2})?)', text, re.IGNORECASE)
+        if m_y1:
+            v = clean_amount(m_y1.group(1))
+            if v and int(v) > 1000:
+                return v
+        if 'policy snapshot' in text.lower():
+            return BLANK
 
     # Bajaj: last amount in IDV data row "3,73,500.00  0  0  24,800  3,98,300.00" or "22,474.00  0  0  0  22,474.00" (checked BEFORE wrapped header fallback to skip engine_no!)
     m = re.search(r'([\d,]{4,}\.\d{2})\s+0\s+0\s+([\d,]+)\s+([\d,]{4,}\.\d{2})', text)
@@ -2574,6 +2596,71 @@ def get_premiums(text, company, pages=None, col_text=""):
 
     # ── Go Digit (Geometry-first so diagonal watermark never truncates) ──
     if 'digit' in comp_lower:
+        # New Dec-15+ Go Digit "POLICY SNAPSHOT" layout:
+        #   Sections I + II + III(A) + III(B) -> TP
+        #   Section IV (already post-NCB; NEVER subtract NCB again) + IV(A) + IV(B) + subsequent sections -> OD
+        if 'policy snapshot' in text.lower() or 'how your premium adds up' in text.lower():
+            m_s = re.search(r'How\s+Your\s+Premium\s+Adds\s+Up|SECTION\s+I\s*:', text, re.IGNORECASE)
+            blk = text[m_s.start():m_s.start() + 2600] if m_s else text
+            m_e = re.search(r'Premium\s+Payment\s+Details|Other\s+Details', blk, re.IGNORECASE)
+            if m_e:
+                blk = blk[:m_e.start()]
+
+            def _gd_amt(pat):
+                m_x = re.search(pat, blk, re.IGNORECASE | re.DOTALL)
+                if not m_x:
+                    return 0.0
+                return safe_float(m_x.group(1))
+
+            net_v = _gd_amt(r'Net\s+Premium\s*\([^\n]*\)\s*(?:`|₹|Rs\.?|INR)?\s*([\d,]+\.?\d*)')
+            gross_v = _gd_amt(r'FINAL\s+PREMIUM\s*(?:`|₹|Rs\.?|INR)?\s*([\d,]+\.?\d*)')
+
+            # Section IV (Own Damage, already post-NCB — strip NCB discount line!) + IV(A) + IV(B)
+            od_v = 0.0
+            m_s4 = re.search(r'SECTION\s+IV\s*:.*?(?=SECTION\s+IV\s*\(A\)|SECTION\s+IV\s*:\s*Total|Net\s+Premium|$)', blk, re.IGNORECASE | re.DOTALL)
+            if m_s4:
+                s4_no_ncb = "\n".join(
+                    ln for ln in m_s4.group(0).splitlines()
+                    if not re.search(r'ncb\s+discount', ln, re.IGNORECASE)
+                )
+                m_od = re.search(r'(?:`|₹|Rs\.?)\s*([\d,]+\.\d{2}|[\d,]+(?:\.\d+)?)', s4_no_ncb)
+                if not m_od:
+                    m_od = re.search(r'([\d,]+\.\d{2})\s*\n\s*Theft\s+premium', s4_no_ncb, re.IGNORECASE)
+                if m_od:
+                    od_v = safe_float(m_od.group(1))
+            od_a = _gd_amt(r'SECTION\s+IV\s*\(A\)[^\n]*?(?:`|₹|Rs\.?)\s*([\d,]+\.?\d*)')
+            od_b = _gd_amt(r'SECTION\s+IV\s*\(B\)[^\n]*?(?:`|₹|Rs\.?)\s*([\d,]+\.?\d*)')
+            od_tot = od_v + od_a + od_b
+
+            # Sections I + II + III(A) + III(B) -> TP
+            s1 = _gd_amt(r'SECTION\s+I\s*:[^\n]*?(?:`|₹|Rs\.?)\s*([\d,]+\.?\d*)')
+            s2 = _gd_amt(r'SECTION\s+II\s*:[^\n]*?(?:`|₹|Rs\.?)\s*([\d,]+\.?\d*)')
+            s3a = _gd_amt(r'SECTION\s+III\s*\(A\)[\s\S]{0,90}?(?:`|₹|Rs\.?)\s*([\d,]+\.?\d*)')
+            s3b = _gd_amt(r'SECTION\s+III\s*\(B\)[\s\S]{0,90}?(?:`|₹|Rs\.?)\s*([\d,]+\.?\d*)')
+            tp_sum = s1 + s2 + s3a + s3b
+
+            # Reconcile exact TP / OD against Net Premium
+            if net_v > 0 and od_tot > 0 and tp_sum > 0:
+                tp_final = max(0.0, net_v - od_tot)
+            elif net_v > 0 and od_tot == 0 and tp_sum > 0:
+                tp_final = net_v
+            elif net_v > 0 and od_tot > 0 and tp_sum == 0:
+                tp_final = 0.0
+                od_tot = net_v
+            else:
+                tp_final = tp_sum
+
+            if net_v > 0:
+                r['net'] = str(int(round(net_v)))
+            if gross_v > 0:
+                r['gross'] = str(int(round(gross_v)))
+            if od_tot > 0:
+                r['od'] = str(int(round(od_tot)))
+            if tp_final > 0:
+                r['tp'] = str(int(round(tp_final)))
+            if r['net'] or r['od'] or r['tp']:
+                return r
+
         if pages:
             r['gross'] = _last_amount_in_row(find_same_row_value_in_column(pages, r'(?:Final|Gross)\s+Premium\b', 0, 595)) or r['gross']
             m_dg_net_exact = re.search(r'(?:^|\n)\s*Net\s+Premium\s*\([`₹]\)\s*(?:[A-Za-z0-9]{1,3}\s+){0,2}([\d,]+\.\d{2})', text, re.IGNORECASE)
@@ -3144,7 +3231,8 @@ def get_sub_product(text, company, od, tp, model="", cc=""):
         return "Motor - 4w Package", "Motor"
     is_liability_only = bool(re.search(r'liability\s*only|liability\s*policy|\bliability\s+only\s+policy\b', low))
 
-    if re.search(r'standalone\s+od|stand\s*alone\s+own\s+damage|motor\s+od\s+policy|own\s+damage\s+(?:only|policy)|period\s+of\s+policy\s+for\s+own\s+damage\s+cover', low):
+    # Never classify as SA OD when BOTH OD > 0 and TP > 0 are present (e.g. Go Digit Package shows "Period of Policy for Own Damage Cover" AND TP!)
+    if not (has_od_val and has_tp_val) and re.search(r'standalone\s+od|stand\s*alone\s+own\s+damage|motor\s+od\s+policy|own\s+damage\s+(?:only|policy)|period\s+of\s+policy\s+for\s+own\s+damage\s+cover', low):
         return f"Motor - {suffix} SA OD", "Motor"
 
     if is_liability_only or (has_tp_val and not has_od_val):
@@ -3658,6 +3746,10 @@ def extract_all(pdf_path):
     prems = reconcile_premiums(sub_prod, prod, prems, text=text)
     if od_tp_saod_conflict:
         sub_prod = PENDING
+    if 'sa tp' in (sub_prod or '').lower():
+        ncb = BLANK
+        if 'digit' in (company or '').lower():
+            sum_idv = BLANK
     comm_pre, comm_rule = compute_comm_pre(sub_prod, prod, prems['od'], prems['tp'], prems['net'], company)
 
     # For non-Motor products, vehicle fields are irrelevant
