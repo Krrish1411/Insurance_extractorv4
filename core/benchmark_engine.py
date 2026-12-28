@@ -38,7 +38,9 @@ def _clean_date_val(val):
 
 
 def _to_num_str(val):
-    s = str(val or "").replace(",", "").strip()
+    if val is None:
+        return ""
+    s = str(val).replace(",", "").strip()
     if not s or s.lower() in ("pending", "none", "blank", "na", "n/a"):
         return ""
     try:
@@ -49,7 +51,9 @@ def _to_num_str(val):
 
 
 def _norm_text(val):
-    s = str(val or "").strip()
+    if val is None:
+        return ""
+    s = str(val).strip()
     if s.lower() in ("pending", "none", "blank", "na", "n/a", "-"):
         return ""
     return re.sub(r"[^A-Z0-9]+", "", s.upper())

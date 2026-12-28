@@ -1696,7 +1696,33 @@ def get_tw_type(text, model, fuel=""):
 
 # ─── NCB ──────────────────────────────────────────────────────────────────────
 
-def get_ncb(text):
+def get_ncb(text, company="", pages=None):
+    comp_low = (company or "").lower()
+    is_commercial_doc = bool(re.search(
+        r'\b(goods\s+carrying|passenger\s+carrying|commercial\s+vehicle|misc\s*-?\s*d|\bgcv\b|\bpcv\b)\b',
+        text[:4000], re.IGNORECASE
+    ))
+    # For Tata AIG, restrict NCB lookup to current Schedule of Premium (first 2 pages, before Previous Policy/Slab boilerplate)
+    if pages and len(pages) >= 1:
+        if isinstance(pages[0], str):
+            schedule_text = "\n".join(pages[:2])
+        else:
+            schedule_text = (clean_horizontal_text(pages[:2]) or "").replace('\xad', '-') or text[:6000]
+    else:
+        schedule_text = text[:6000]
+    if "tata" in comp_low:
+        m_tata = re.search(r'Less\s*:?\s*No\s*Claim\s*Bonus\s*\(\s*(\d{1,2})\s*%\s*\)', schedule_text, re.IGNORECASE)
+        if m_tata:
+            return m_tata.group(1)
+        # Only accept "NCB Claimed" if it appears in the first 2 pages AND not on a Previous Policy line
+        for ln in schedule_text.splitlines():
+            if re.search(r'previous\s+policy|expiring|slab|declaration', ln, re.IGNORECASE):
+                continue
+            m_tc = re.search(r'NCB\s*Claimed\s*:\s*(\d{1,2})\s*%', ln, re.IGNORECASE)
+            if m_tc:
+                return m_tc.group(1)
+        return BLANK
+
     # 1. Explicit Current Policy NCB lines FIRST (never grab "NCB in Previous Policy"!)
     # SBI: "No Claim Bonus %   20%"
     m = re.search(r'No\s+Claim\s+Bonus\s*%\s*(\d{1,2})\s*%', text, re.IGNORECASE)
@@ -1715,8 +1741,9 @@ def get_ncb(text):
     if m: return m.group(1)
 
     # Chola: "Bonus Discount (20%)" | Reliance: "Deduct 20 % for NCB" | Shriram: "NCB Discount (%) 20"
-    m = re.search(r'Bonus\s+Discount\s*\(\s*(\d{1,2})\s*%\s*\)', text, re.IGNORECASE)
-    if m: return m.group(1)
+    if not is_commercial_doc:
+        m = re.search(r'Bonus\s+Discount\s*\(\s*(\d{1,2})\s*%\s*\)', text, re.IGNORECASE)
+        if m: return m.group(1)
     m = re.search(r'Deduct\s+(\d{1,2})\s*%\s*for\s+NCB', text, re.IGNORECASE)
     if m: return m.group(1)
     m = re.search(r'NCB\s+Discount\s*\(%\)\s*(\d{1,2})\b', text, re.IGNORECASE)
@@ -1755,7 +1782,7 @@ def get_ncb(text):
     # 2. Strip previous-policy / NCB-slab boilerplate lines before generic NCB fallbacks
     clean_ncb = "\n".join(
         ln for ln in text.splitlines()
-        if not re.search(r'ncb\s+in\s+previous\s+policy|expiring\s+ncb|previous\s+year\s+ncb|preceding\s+(?:year|two|three|four|five)', ln, re.IGNORECASE)
+        if not re.search(r'ncb\s+in\s+previous\s+policy|expiring\s+ncb|previous\s+year\s+ncb|preceding\s+(?:year|two|three|four|five)|previous\s+policy|ncb\s+slab|scale\s+of\s+ncb', ln, re.IGNORECASE)
     )
 
     # Go Digit alt: "NCB Declaration: ... subject to NCB ... of 20%"
@@ -3478,7 +3505,7 @@ def extract_all(pdf_path):
     reg_no = get_reg(text)
 
     make, model, fuel, cc, mfg = get_vehicle(text, company, pages=pages)
-    ncb = get_ncb(text)
+    ncb = get_ncb(text, company=company, pages=pages)
     engine, chassis = get_engine_chassis(text, company, pages=pages)
 
     prems = get_premiums(text, company, pages=pages, col_text=col_text)

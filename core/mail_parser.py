@@ -81,6 +81,7 @@ def parse_mail_subject(subject, mail_date="", mail_body=""):
         "ncb_hint": "",
         "office_remark": "",
         "fuel_hint": "",
+        "portal_fuel_hint": "",
         "tw_type_hint": "",
         "wheeler_hint": "",   # "2W" or "4W"
         "cover_hint": "",     # "SA OD", "SA TP", "TRAVEL", "HOSPITAL CASH", etc.
@@ -208,11 +209,14 @@ def parse_mail_subject(subject, mail_date="", mail_body=""):
     if m_tpa:
         result["tpa_code"] = f"TPA{m_tpa.group(1).zfill(4)}"
 
-    # Tokenize by '=' or '-' (preserving tokens like PETROL/SCOOTER to split by '/')
+    # Tokenize by '=' or '-' (preserving tokens like PETROL/CNG intact; splitting PETROL/SCOOTER)
     tokens = [t.strip() for t in re.split(r'\s*(?:=|\s-\s|-)\s*', working) if t.strip()]
     sub_tokens = []
+    _BIFUEL_RE = re.compile(r'^PETR?OL\s*[/+&\-]\s*CNG$', re.I)
     for tok in tokens:
-        if "/" in tok:
+        if _BIFUEL_RE.match(tok):
+            sub_tokens.append(tok)
+        elif "/" in tok:
             sub_tokens.extend([p.strip() for p in tok.split("/") if p.strip()])
         else:
             sub_tokens.append(tok)
@@ -221,7 +225,7 @@ def parse_mail_subject(subject, mail_date="", mail_body=""):
         up = tok.upper()
         if up in POLICY_TYPE_MAP and not result["policy_type"]:
             result["policy_type"] = POLICY_TYPE_MAP[up]
-        elif re.match(r'^PETR?OL\s*[/+&\-]\s*CNG$', up):
+        elif _BIFUEL_RE.match(up):
             result["fuel_hint"] = "Petrol"
             result["portal_fuel_hint"] = "Petrol+CNG"
         elif up in ("PETROL", "PERTOL", "PETRO", "DIESEL", "DIESAL", "DEISEL", "DESEL", "DEISAL", "DIESL", "CNG", "LPG", "ELECTRIC", "EV") and not result["fuel_hint"]:
