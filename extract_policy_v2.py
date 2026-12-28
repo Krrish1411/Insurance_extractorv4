@@ -1466,7 +1466,13 @@ def get_vehicle(text, company, pages=None):
                 make = cand_mk
         if m_us_md and model == PENDING:
             cand_md = re.sub(r'\s+ISSUANCE.*', '', m_us_md.group(1), flags=re.I).strip()
-            if not re.search(r'\b(?:party|issuance\s+date|proposal\s+number)\b', cand_md, re.I) and not _us_is_financier(cand_md):
+            # Reject candidates starting with a 9+ char VIN/chassis prefix (e.g. "MZBGB813LR GRAVITY", "MALB281CLS 1.2MT")
+            if re.match(r'^[A-Z]{2,6}\d{2,}[A-Z0-9]{3,}\b', cand_md.upper()):
+                cand_md = ""
+            else:
+                cand_md = re.sub(r'\b[A-Z]{2,6}\d{2,}[A-Z0-9]{3,}\b', ' ', cand_md)
+                cand_md = re.sub(r'\s+', ' ', cand_md).strip()
+            if cand_md and not re.search(r'\b(?:party|issuance\s+date|proposal\s+number)\b', cand_md, re.I) and not _us_is_financier(cand_md):
                 model = cand_md
         m_us_cc_gvw = re.search(r'CUBIC\s+CAPACITY\s*/\s*GVW(?:\s*/\s*KW)?\s+\d+\s*/\s*(\d{4,6})', text, re.IGNORECASE)
         if not m_us_cc_gvw:
@@ -2191,8 +2197,14 @@ def get_vehicle(text, company, pages=None):
             return PENDING
         if re.match(r'^[A-Z]{2}\d{2}[A-Z]{0,3}\d{3,4}\b', s.upper()):
             return PENDING
-        # Reject 10+ char VIN/chassis prefixes like "MALB281CLS 1.2MT"
-        if re.match(r'^[A-Z]{2,5}\d{2,}[A-Z0-9]{4,}', s.upper()):
+        # Reject candidates starting with 9+ char VIN/chassis prefixes like "MALB281CLS 1.2MT" or "MZBGB813LR GRAVITY"
+        if re.match(r'^[A-Z]{2,6}\d{2,}[A-Z0-9]{3,}\b', s.upper()):
+            return PENDING
+        # Strip any embedded 9+ char VIN/chassis token
+        s = re.sub(r'\b[A-Z]{2,6}\d{2,}[A-Z0-9]{3,}\b', ' ', s)
+        s = re.sub(r'\s+', ' ', s).strip()
+        sl = s.lower()
+        if not s or len(s) < 2 or sl in _junk:
             return PENDING
         if any(bad in sl for bad in ('your details', 'partner details', 'fuel value', 'cover details', 'standalone own damage', 'proposal number')):
             return PENDING
@@ -2353,11 +2365,14 @@ def get_ncb(text, company="", pages=None):
     m = re.search(r'Less\s*:?\s*No\s*Claim\s*Bonus\s*\(\s*(\d{1,2})\s*%\s*\)', text, re.IGNORECASE)
     if m: return m.group(1)
 
-    # Chola: "Bonus Discount (50%)" / "(25%)" (including CV schedules) | Reliance | Shriram
+    # Chola: "Bonus Discount (50%)" / "(25%)" (require positive rupee amount on same line; skip previous/expiring/slab)
     if 'chola' in comp_low:
-        m_ch_ncb = re.search(r'Bonus\s+Discount\s*\(\s*(\d{1,2})\s*%?\s*\)', text, re.IGNORECASE)
-        if m_ch_ncb:
-            return m_ch_ncb.group(1)
+        for ln in text.splitlines():
+            if re.search(r'previous|expiring|slab|declaration', ln, re.IGNORECASE):
+                continue
+            m_ch_ncb = re.search(r'Bonus\s+Discount\s*\(\s*(\d{1,2})\s*%?\s*\)\s*[^\d\n]{0,12}([\d,]+\.\d{2}|[\d,]+)', ln, re.IGNORECASE)
+            if m_ch_ncb and safe_float(m_ch_ncb.group(2)) > 0:
+                return m_ch_ncb.group(1)
     if not is_commercial_doc:
         m = re.search(r'Bonus\s+Discount\s*\(\s*(\d{1,2})\s*%\s*\)', text, re.IGNORECASE)
         if m: return m.group(1)
@@ -4374,9 +4389,9 @@ def get_intermediary(text, company):
 
     # ICICI Lombard Health / PA / SME
     if 'icici' in comp_lower:
-        # ICICI Health 2-line split: "Agent JIGNESH Agent Agent\nName KANTILAL PATEL Code"
+        # ICICI Health 2-line split: "Agent <FIRST> Agent Agent\nName <LAST> Code" (allow variable left-col text/whitespace)
         m_ic_2l = re.search(
-            r'Agent\s+Details\s*\n\s*Agent\s+([A-Z][A-Za-z\.]{1,25})\s+Agent[^\n]*\n\s*Name\s+([A-Z][A-Za-z\s\.]{2,40}?)\s+Code\b',
+            r'Agent\s+Details[\s\S]{0,80}?Agent\s+([A-Z][A-Za-z\.]{1,25})\s+Agent[^\n]*\n[^\n]*?Name\s+([A-Z][A-Za-z\s\.]{2,40}?)\s+Code\b',
             text, re.IGNORECASE
         )
         if m_ic_2l:
@@ -4392,9 +4407,9 @@ def get_intermediary(text, company):
 
     # Go Digit Motor & SME: right-column Partner/Policy Details Name
     if 'digit' in comp_lower:
-        # 0) Go Digit SME/Motor 2-line Partner block: "Partner Code and 1200098\nName <PARTNER>"
+        # 0) Go Digit SME/Motor 2-line Partner block: allow arbitrary left-column text before "Partner Code and" and "Name"
         m_gd_pc = re.search(
-            r'Partner\s+Code\s+and\s+\d+\s*\n\s*Name\s*:?\s+([A-Z][A-Za-z\s\.]{3,55}?)(?=\s{2,}|\s+Partner\s+Contact|\n|$)',
+            r'Partner\s+Code\s+and\s+\d+[^\n]*\n[^\n]*?\bName\s*:?\s+([A-Z][A-Za-z\s\.]{3,55}?)(?=\s{2,}|\s+Partner\s+Contact|\n|$)',
             text, re.IGNORECASE
         )
         if m_gd_pc:
