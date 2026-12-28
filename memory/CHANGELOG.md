@@ -2,6 +2,11 @@
 
 *(Keep only the latest 10 entries; newest at top.)*
 
+## 2026-12-28 (21) — P10.5 Phase 1: Fix `13769`/`13580` Regressions, USGI Models, ICICI PA & Agency Names
+- **ICICI Sub-Product (`extract_policy_v2.py`):** Narrowed `accident suraksha` rule (so `13769` Elevate Family Floater is no longer hijacked), required Accidental Death / PTD / PPD on `4172/`/`Family Shield` for `Health - PA - Accedent Suraksha` (`13353`), and added `Elevate` (`\belevate(?:\b|_)`) Health Family/Individual match.
+- **USGI Models & VIN Stripping (`extract_policy_v2.py`):** Replaced VIN-prefix rejection with 9+ char alphanumeric VIN/engine/chassis token stripping in `m_us_md`, `_above`, and `_clean_mm` (fixes `13580` `SELTOS` incl. `G4FLLV09813`), added `Make / Model` slash regex, and added backwards wrapped-table lookback above the `GJ...` row (fixes `13330` `CARENS` and `13680` `EXTER`).
+- **Agency Names (`extract_policy_v2.py`):** Allowed 0–2 intermediate/blank lines for ICICI Health 2-line split (`13551`) and Go Digit SME Partner block (`13587`, `13751`, `13744`, horizontal `[ \t]+` only so `\nPartner Contact` cannot leak), and added ICICI `Agent / Broker / Intermediary Details` split-name match (`13353` → `JIGNESH KANTILAL PATEL`) with newline-safe fallback.
+
 ## 2026-12-28 (20) — Phase 08 (Wave C Finale): SBI NCB, Liberty Expiry & Scanned Guard + Push #3
 - **SBI Current NCB (`extract_policy_v2.py`):** Checked Page-1 `NCB (%)` in `schedule_text` before Page-4 Previous Policy `No Claim Bonus %` in `get_ncb()`.
 - **Liberty Wrapped Expiry (`extract_policy_v2.py`):** Added parenthesized `Period of Insurance ... To ... (DD/MM/YYYY)` matcher for Liberty in `get_expiry()`.
@@ -38,8 +43,3 @@
 - **Permanent Rulebook (`memory/AUDIT_RULES.md`):** Locked financial/math tolerances (`₹5` rounding, `<= ₹200` Excel `OD + TP`, 3W/CV Portal GST exception, 15/12/2026 Tata AIG `Others (D)` cutoff), Schedule-only/Package NCB rules, Mail-priority Fuel split, Portal dropdown flexibility, Pending/Endorsement info tags, and HTML Workbench requirements.
 - **Prompt Calibration (`core/ai_audit_engine.py`):** Wired `memory/AUDIT_RULES.md` into `_render_batch_prompt_md()`, `get_commander_prompt_text()`, and the Subagent Task Template.
 - **HTML Report Workbench (`core/ai_audit_engine.py`):** Upgraded `export_audit_report_html()` with Gmail Subject + safe `http(s)` `📧 Open Mail` link, 1-click Local `📄 PDF` link, per-row `⏳ Pending` / `✅ Fixed` / `👍 Accepted` selector + Operator Note textarea persisted in `localStorage` (`audit_notes_<run_id>`), subtle green/blue row tinting, and `💾 Export Notes JSON` / `📂 Import Notes JSON` buttons.
-
-## 2026-12-28 (11) — Hotfix Phase 1: Numeric Zero, `PETROL/CNG` Split & Schedule-Only NCB
-- **Benchmark Zero Guard (`core/benchmark_engine.py`):** Replaced `val or ""` with explicit `if val is None:` in `_to_num_str()` and `_norm_text()` so numeric `0` (`NCB = 0`, `OD = 0`, `TP = 0`) is preserved as `"0"` instead of becoming blank `""`.
-- **Bi-Fuel Mail Split (`core/mail_parser.py`):** Initialized `"portal_fuel_hint": ""` in the default result dict (fixed `KeyError` on non-bifuel subjects like `CNG`) and kept `PETROL/CNG`-style tokens intact before splitting remaining `/` tokens (like `PETROL/SCOOTER`).
-- **Schedule-Only NCB (`extract_policy_v2.py`):** Updated `get_ncb(text, company="", pages=None)` (supporting both bbox dict pages via `clean_horizontal_text()` and plain string lists), restricted Tata AIG NCB lookup to the first 2 pages, blocked `Bonus Discount` on Commercial Vehicle documents, expanded `clean_ncb` boilerplate filters, and passed `company`/`pages` from `extract_all()`.

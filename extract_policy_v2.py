@@ -1469,6 +1469,37 @@ def get_vehicle(text, company, pages=None):
         m_us_mk = re.search(r'\bMAKE\s+((?!MODEL\b|THIRD\b)[A-Z][A-Z0-9\s&\.\-]+?)(?:\s{2,}|PROPOSAL|\n)', text)
         if not m_us_mk:
             m_us_mk = re.search(r'\bMAKE\s+((?:MARUTI|HYUNDAI|HONDA|TATA|MAHINDRA|ASHOK|EICHER|TVS|BAJAJ|HERO|SUZUKI|KIA|TOYOTA)[A-Z0-9\s&\.\-]{0,35})', text, re.IGNORECASE)
+        # 1) Direct "Make / Model KIA/SELTOS HTX 1.5 G IVT" line (13580)
+        m_us_mm_slash = re.search(r'Make\s*/\s*Model\s+([A-Z][A-Z\s&]{1,20}?)\s*/\s*([A-Z0-9][A-Z0-9\s\.\-\(\)]{1,35}?)(?=\s{2,}|Registered|\n|$)', text, re.IGNORECASE)
+        if m_us_mm_slash:
+            if make == PENDING: make = m_us_mm_slash.group(1).strip().upper()
+            if model == PENDING: model = m_us_mm_slash.group(2).strip().upper()
+        # 2) Wrapped USGI table: model name sits 1-3 lines ABOVE the VIN + GJ... row (13330 CARENS, 13680 EXTER)
+        _us_lines = text.splitlines()
+        for _idx, _ln in enumerate(_us_lines):
+            if re.search(r'\b[A-Z]{2}\d{2}[A-Z]{1,3}\d{4}\b', _ln) and re.search(r'\b(?:19|20)\d{2}(?:/\d{2}-\d{2}-\d{4})?\b', _ln):
+                _above = []
+                for _k in range(_idx - 1, max(-1, _idx - 5), -1):
+                    _raw_al = _us_lines[_k].strip()
+                    if not _raw_al:
+                        continue
+                    if re.search(r'REGISTRATION|ENGINE|CHASSIS|CAPACITY|FUEL\s+TYPE|BODY\s+TYPE|SEATING|NUMBER|MAKE|MODEL', _raw_al, re.I):
+                        break
+                    _al = re.sub(r'\b(?=[A-Z0-9]{9,}\b)(?=[A-Z0-9]*[A-Z])(?=[A-Z0-9]*\d)[A-Z0-9]+\b', ' ', _raw_al).strip()
+                    _al = re.sub(r'\s+', ' ', _al).strip()
+                    if _al:
+                        _above.append(_al)
+                if _above:
+                    _above.reverse()
+                    _joined_us = " ".join(_above)[:40].strip()
+                    _mod_novin = re.sub(r'\s+', ' ', re.sub(r'\b(?=[A-Z0-9]{9,}\b)(?=[A-Z0-9]*[A-Z])(?=[A-Z0-9]*\d)[A-Z0-9]+\b', ' ', str(model or ''))).strip()
+                    if model == PENDING or not _mod_novin or (
+                        _joined_us
+                        and not _us_is_financier(_joined_us)
+                        and (_mod_novin.upper() in _joined_us.upper() or re.match(r'^\d\.\d[A-Z]*$', _mod_novin, re.I))
+                    ):
+                        model = _joined_us
+                break
         m_us_md = re.search(r'\bMODEL\s+((?!FUEL\s+TYPE|PARTY\b|ISSUANCE\b|PROPOSAL\b)[A-Z0-9][A-Z0-9\s&\.\-]+?)(?:\s{2,}|ISSUANCE|\n)', text)
         if make != PENDING and _us_is_financier(make):
             make = PENDING
@@ -1480,12 +1511,11 @@ def get_vehicle(text, company, pages=None):
                 make = cand_mk
         if m_us_md and model == PENDING:
             cand_md = re.sub(r'\s+ISSUANCE.*', '', m_us_md.group(1), flags=re.I).strip()
-            # Reject candidates starting with a 9+ char VIN/chassis prefix (e.g. "MZBGB813LR GRAVITY", "MALB281CLS 1.2MT")
-            if re.match(r'^[A-Z]{2,6}\d{2,}[A-Z0-9]{3,}\b', cand_md.upper()):
+            # Strip 9+ char VIN/engine/chassis tokens instead of wiping the whole model string
+            cand_md = re.sub(r'\b(?=[A-Z0-9]{9,}\b)(?=[A-Z0-9]*[A-Z])(?=[A-Z0-9]*\d)[A-Z0-9]+\b', ' ', cand_md)
+            cand_md = re.sub(r'\s+', ' ', cand_md).strip()
+            if len(cand_md) < 2:
                 cand_md = ""
-            else:
-                cand_md = re.sub(r'\b[A-Z]{2,6}\d{2,}[A-Z0-9]{3,}\b', ' ', cand_md)
-                cand_md = re.sub(r'\s+', ' ', cand_md).strip()
             if cand_md and not re.search(r'\b(?:party|issuance\s+date|proposal\s+number)\b', cand_md, re.I) and not _us_is_financier(cand_md):
                 model = cand_md
         m_us_cc_gvw = re.search(r'CUBIC\s+CAPACITY\s*/\s*GVW(?:\s*/\s*KW)?\s+\d+\s*/\s*(\d{4,6})', text, re.IGNORECASE)
@@ -2217,11 +2247,8 @@ def get_vehicle(text, company, pages=None):
             return PENDING
         if re.match(r'^[A-Z]{2}\d{2}[A-Z]{0,3}\d{3,4}\b', s.upper()):
             return PENDING
-        # Reject candidates starting with 9+ char VIN/chassis prefixes like "MALB281CLS 1.2MT" or "MZBGB813LR GRAVITY"
-        if re.match(r'^[A-Z]{2,6}\d{2,}[A-Z0-9]{3,}\b', s.upper()):
-            return PENDING
-        # Strip any embedded 9+ char VIN/chassis token
-        s = re.sub(r'\b[A-Z]{2,6}\d{2,}[A-Z0-9]{3,}\b', ' ', s)
+        # Strip any 9+ char VIN/engine/chassis token instead of wiping the whole model string
+        s = re.sub(r'\b(?=[A-Z0-9]{9,}\b)(?=[A-Z0-9]*[A-Z])(?=[A-Z0-9]*\d)[A-Z0-9]+\b', ' ', s)
         s = re.sub(r'\s+', ' ', s).strip()
         sl = s.lower()
         if not s or len(s) < 2 or sl in _junk:
@@ -3978,9 +4005,14 @@ def get_sub_product(text, company, od, tp, model="", cc=""):
             return "Motor - PA", "Motor"
         if '4193' in low:
             return "Health - Family", "Health"
-        if re.search(r'accident\s+suraksha|personal\s+accident', low) and '3012/' not in low and not any(k in low for k in ('3005/', '3001/', '3003/')):
+        if re.search(r'accident\s+suraksha', low) and '3012/' not in low:
             return "Health - PA - Accedent Suraksha", "Health"
         if '4172/' in low or 'family shield' in low:
+            if re.search(r'accidental\s+death\s+benefit|permanent\s+total\s+disablement|permanent\s+partial\s+disablement', low):
+                return "Health - PA - Accedent Suraksha", "Health"
+            is_floater = bool(re.search(r'\bfloater\b|\bfamily\s+floater\b', low))
+            return ("Health - Family" if is_floater else "Health - Indvidual"), "Health"
+        if re.search(r'\belevate(?:\b|_)', low) and re.search(r'\bfloater\b|\bindividual\b|\bhealth\b', low) and not any(k in low for k in ('3005/', '3001/', '3003/', '3012/')):
             is_floater = bool(re.search(r'\bfloater\b|\bfamily\s+floater\b', low))
             return ("Health - Family" if is_floater else "Health - Indvidual"), "Health"
         if 'ic486' in low or 'individual travel' in low:
@@ -4439,17 +4471,25 @@ def get_intermediary(text, company):
 
     # ICICI Lombard Health / PA / SME
     if 'icici' in comp_lower:
-        # ICICI Health 2-line split: "Agent <FIRST> Agent Agent\nName <LAST> Code" (allow variable left-col text/whitespace)
+        # ICICI Health 2-line split (allow 0-2 intermediate lines like ILG52927 9904043748)
         m_ic_2l = re.search(
-            r'Agent\s+Details[\s\S]{0,80}?Agent\s+([A-Z][A-Za-z\.]{1,25})\s+Agent[^\n]*\n[^\n]*?Name\s+([A-Z][A-Za-z\s\.]{2,40}?)\s+Code\b',
+            r'Agent\s+Details[\s\S]{0,120}?Agent\s+([A-Z][A-Za-z\.]{1,25})\s+Agent[^\n]*\n(?:[^\n]*\n){0,2}[^\n]*?\bName\s+([A-Z][A-Za-z\s\.]{2,40}?)\s+Code\b',
             text, re.IGNORECASE
         )
         if m_ic_2l:
             return _fix_intermediary(f"{m_ic_2l.group(1)} {m_ic_2l.group(2)}")
+        # ICICI PA/Health split around "Name ... Code" line (e.g. 13353: JIGNESH KANTILAL \n Name Code ILG... \n PATEL)
+        m_ic_split = re.search(
+            r'Agent\s*/\s*Broker\s*/\s*Intermediary\s+Details[^\n]*\n[ \t]*([A-Z][A-Z \t\.]{2,40})[ \t]*\n[^\n]*\bName\b[^\n]*\bCode\b[^\n]*\n[ \t]*([A-Z][A-Z \t\.]{1,30})',
+            text
+        )
+        if m_ic_split:
+            cand = _guard_ag(f"{m_ic_split.group(1).strip()} {m_ic_split.group(2).strip()}")
+            if cand: return cand
         m_ic_ag = (
             re.search(r'Agency/Broker\s+Name\s+([A-Za-z][A-Za-z\s\.]{2,50})', text, re.IGNORECASE)
             or re.search(r'Intermediary\s+Code\s+Intermediary\s+Name[^\n]*\n\s*[A-Z0-9]{4,16}\s+([A-Za-z][A-Za-z\s\.]{2,50})', text, re.IGNORECASE)
-            or re.search(r'Agent\s*/\s*Broker\s*/\s*Intermediary\s+Details[^\n]*\n(?:[^\n]*\n){0,3}?\s*([A-Z][A-Z\s]{4,40})', text, re.IGNORECASE)
+            or re.search(r'Agent\s*/\s*Broker\s*/\s*Intermediary\s+Details[^\n]*\n(?:[^\n]*\n){0,3}?[ \t]*([A-Z][A-Z \t]{4,40})', text, re.IGNORECASE)
         )
         if m_ic_ag:
             cand = _guard_ag(m_ic_ag.group(1))
@@ -4457,9 +4497,9 @@ def get_intermediary(text, company):
 
     # Go Digit Motor & SME: right-column Partner/Policy Details Name
     if 'digit' in comp_lower:
-        # 0) Go Digit SME/Motor 2-line Partner block: allow arbitrary left-column text before "Partner Code and" and "Name"
+        # 0) Go Digit SME/Motor Partner block (allow 0-2 blank/wrapped lines between Partner Code and Name; horizontal spaces only inside name!)
         m_gd_pc = re.search(
-            r'Partner\s+Code\s+and\s+\d+[^\n]*\n[^\n]*?\bName\s*:?\s+([A-Z][A-Za-z\s\.]{3,55}?)(?=\s{2,}|\s+Partner\s+Contact|\n|$)',
+            r'Partner\s+Code\s+and\s+\d+[^\n]*\n(?:[^\n]*\n){0,2}[^\n]*?\bName\s*:?[ \t]+([A-Z][A-Za-z\.]+(?:[ \t]+[A-Z][A-Za-z\.]+){1,5})(?=[ \t]{2,}|[ \t]+Partner[ \t]+Contact|\n|$)',
             text, re.IGNORECASE
         )
         if m_gd_pc:
