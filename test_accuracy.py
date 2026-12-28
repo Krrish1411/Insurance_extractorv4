@@ -107,6 +107,28 @@ def test_mail_parser():
         assert got["mail_date"] == "27/11/2026", f"Date failed for {subj}: {got['mail_date']}"
         for k, v in exp.items():
             assert got[k] == v, f"Subject '{subj}' field '{k}': expected {v!r}, got {got[k]!r}"
+
+    # P9.1 remark typos, ZD tokens & Motor/CV blank-discount NO IDEA default
+    remark_cases = [
+        ("GJ01AB1234=TPA0134=FRESH=REFERREAL", "REFERRED"),
+        ("GJ01AB1234=TPA0134=FRESH=PREFERRD", "PREFERRED"),
+        ("GJ01AB1234=TPA0134=FRESH=WITH =ADDON", "WITH ADD ON"),
+        ("GJ01AB1234=TPA0134=FRESH=WITH = ADDON", "WITH ADD ON"),
+        ("GJ01AB1234=TPA0134=FRESH=WITH ZD", "WITH ZD"),
+        ("GJ01AB1234=TPA0134=FRESH=WITHOUT ZD", "WITHOUT ZD"),
+        ("GJ01AB1234=TPA0134=FRESH=WITH OUT ZD", "WITHOUT ZD"),
+    ]
+    for subj, exp_rem in remark_cases:
+        got = parse_mail_subject(subj)
+        assert got["office_remark"] == exp_rem, f"Remark failed for {subj}: got {got['office_remark']!r}, expected {exp_rem!r}"
+
+    mp_nodis = parse_mail_subject("GJ01AB1234=TPA0134=FRESH=CO=5000")
+    assert fuse_mail_with_fields({"prod": "Motor", "sub_product": "Motor - 4w Package", "discount": ""}, mp_nodis)[0]["discount"] == "NO IDEA"
+    assert fuse_mail_with_fields({"prod": "Commercial", "sub_product": "CV - 0 - 2500 Package", "discount": ""}, mp_nodis)[0]["discount"] == "NO IDEA"
+    assert fuse_mail_with_fields({"prod": "Motor", "sub_product": "Motor - 4w Package", "discount": "70"}, mp_nodis)[0]["discount"] == "70"
+    assert fuse_mail_with_fields({"prod": "Motor", "sub_product": "Motor - SA TP - 4w", "discount": ""}, mp_nodis)[0].get("discount", "") == ""
+    assert fuse_mail_with_fields({"prod": "Health", "sub_product": "Health - Family", "discount": ""}, mp_nodis)[0].get("discount", "") == ""
+    assert fuse_mail_with_fields({"prod": "SME", "sub_product": "SME - Fire", "discount": ""}, mp_nodis)[0].get("discount", "") == ""
     print("  ✓ All real Gmail subject patterns parsed cleanly")
 
 

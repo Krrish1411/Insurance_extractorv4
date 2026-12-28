@@ -21,10 +21,12 @@ POLICY_TYPE_MAP = {
 }
 
 REMARK_PATTERNS = [
-    (re.compile(r'\bWITH\s*OUT\s*ADD\s*ON\b|\bWITHOUT\s*ADD\s*ON\b|\bW/O\s*ADD\s*ON\b', re.I), "WITH OUT ADD ON"),
-    (re.compile(r'\bWITH\s*ADD\s*ON\b|\bWITH\s*ADDON\b|\bW/\s*ADD\s*ON\b', re.I), "WITH ADD ON"),
-    (re.compile(r'\bREFERRED\b', re.I), "REFERRED"),
-    (re.compile(r'\bPREFERRED\b', re.I), "PREFERRED"),
+    (re.compile(r'\bWITH\s*OUT\s*[=\-]?\s*ADD\s*[=\-]?\s*ON\b|\bWITHOUT\s*[=\-]?\s*ADD\s*[=\-]?\s*ON\b|\bW/O\s*ADD\s*ON\b', re.I), "WITH OUT ADD ON"),
+    (re.compile(r'\bWITH\s*[=\-]?\s*ADD\s*[=\-]?\s*ON\b|\bWITH\s*[=\-]?\s*ADDON\b|\bW/\s*ADD\s*ON\b', re.I), "WITH ADD ON"),
+    (re.compile(r'\bWITH\s*OUT\s*[=\-]?\s*ZD\b|\bWITHOUT\s*[=\-]?\s*ZD\b|\bW/O\s*ZD\b', re.I), "WITHOUT ZD"),
+    (re.compile(r'\bWITH\s*[=\-]?\s*ZD\b|\bW/\s*ZD\b', re.I), "WITH ZD"),
+    (re.compile(r'\bREFER(?:RED|RAL|REAL|ED|AL)\b', re.I), "REFERRED"),
+    (re.compile(r'\bPREFER(?:RED|RD|ED)\b', re.I), "PREFERRED"),
 ]
 
 
@@ -284,8 +286,16 @@ def fuse_mail_with_fields(fields, mail_parsed):
     if mail_parsed.get("office_remark"):
         updated["office_remark"] = mail_parsed["office_remark"]
 
-    if mail_parsed.get("discount") and updated.get("prod") != "Health":
-        updated["discount"] = mail_parsed["discount"]
+    if updated.get("prod") != "Health":
+        if mail_parsed.get("discount"):
+            updated["discount"] = mail_parsed["discount"]
+        elif (
+            mail_parsed.get("raw_subject")
+            and updated.get("prod") in ("Motor", "Commercial")
+            and "tp" not in str(updated.get("sub_product") or "").lower()
+            and not str(updated.get("discount") or "").strip()
+        ):
+            updated["discount"] = "NO IDEA"
 
     if mail_parsed.get("mail_date"):
         updated["login_date"] = mail_parsed["mail_date"]
