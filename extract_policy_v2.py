@@ -1412,9 +1412,14 @@ def get_vehicle(text, company, pages=None):
                     if fuel == BLANK and re.search(r'\bCNG\b', hl, re.I):
                         fuel = 'CNG'
                     break
+        # Strip hypothecation / financier lines so "BAJAJ FINANCE LTD" never leaks as OEM Make!
+        _us_text = "\n".join(
+            ln for ln in text.splitlines()
+            if not re.search(r'\b(?:hypothecation|financer|financier|loan\s+provider|bajaj\s+finance|tata\s+capital|mahindra\s+finance|hero\s+fincorp|toyota\s+financial)\b', ln, re.I)
+        )
         m_us_row = re.search(
             r'([^\n]*\n)?[^\n]*?\b(MARUTI(?:\s+SUZUKI)?|HYUNDAI|KIA|TATA(?:\s+MOTORS)?|HONDA|TOYOTA|MAHINDRA|EICHER|ASHOK\s+LEYLAND|TVS|BAJAJ|HERO|SUZUKI)\b[^\n]{0,60}',
-            text, re.IGNORECASE
+            _us_text, re.IGNORECASE
         )
         if m_us_row:
             if make == PENDING:
@@ -1446,7 +1451,7 @@ def get_vehicle(text, company, pages=None):
                     _rf = m_rfuel.group(1).upper()
                     fuel = _rf if _rf in ('CNG', 'LPG') else _rf.capitalize()
         def _us_is_financier(val):
-            return bool(re.search(r'\b(?:bajaj\s+finance|finance\s+ltd|bank|capital|finserv|hypothecat)\b', str(val or ''), re.I))
+            return bool(re.search(r'\b(?:bajaj\s+finance|tata\s+capital|mahindra\s+finance|hero\s+fincorp|toyota\s+financial|finance\s+ltd|bank|capital|finserv|hypothecat)\b', str(val or ''), re.I))
         m_us_mk = re.search(r'\bMAKE\s+((?!MODEL\b|THIRD\b)[A-Z][A-Z0-9\s&\.\-]+?)(?:\s{2,}|PROPOSAL|\n)', text)
         if not m_us_mk:
             m_us_mk = re.search(r'\bMAKE\s+((?:MARUTI|HYUNDAI|HONDA|TATA|MAHINDRA|ASHOK|EICHER|TVS|BAJAJ|HERO|SUZUKI|KIA|TOYOTA)[A-Z0-9\s&\.\-]{0,35})', text, re.IGNORECASE)
@@ -1513,7 +1518,9 @@ def get_vehicle(text, company, pages=None):
         if m_lb_mm:
             if make == PENDING: make = m_lb_mm.group(1).strip().upper()
             if model == PENDING:
-                lb_mod = re.sub(r'\s+(?:HATCH\s*BACK|SEDAN|SUV|MUV|MPV)\b.*$', '', m_lb_mm.group(2).strip(), flags=re.I).strip().upper()
+                # Handle interleaved body-type wrap noise like "SWIF HATCH BACK T" -> "SWIFT"
+                lb_raw = re.sub(r'\s+(?:HATCH\s*BACK|SEDAN|SALOON|SUV|MUV|MPV)\s+', '', m_lb_mm.group(2).strip(), flags=re.I)
+                lb_mod = re.sub(r'\s+(?:HATCH\s*BACK|SEDAN|SALOON|SUV|MUV|MPV)\b.*$', '', lb_raw, flags=re.I).strip().upper()
                 if lb_mod: model = lb_mod
         m_lb_yr = re.search(r'\b(20[0-2]\d|19[5-9]\d)/\d{2}-\d{2}-\d{4}\b', l_txt)
         if m_lb_yr and mfg == PENDING:
@@ -2168,6 +2175,7 @@ def get_vehicle(text, company, pages=None):
         'fuel value (cng / lpg) idv', 'goods carrying', 'private car', 'two wheeler',
         'pa', 'na', 'nil', 'third', 'party', 'issuance date', 'rajasthan', 'patel', 'amt', 'hatch back', 'proposal number',
         'anufacturing', 'hypothecation', 'bajaj finance',
+        'india', 'motors', 'motor', 'limited', 'ltd', 'pvt', 'bsvi', 'bs-vi', 'bs6', 'bsiv', 'bs4',
     }
     def _clean_mm(val, allow_numeric=False):
         s = re.sub(r'\s+', ' ', str(val or '')).strip().rstrip('/')
@@ -2182,6 +2190,9 @@ def get_vehicle(text, company, pages=None):
         if not s or len(s) < 2 or sl in _junk or (s.isdigit() and not (allow_numeric and 100 <= int(s) <= 99999)):
             return PENDING
         if re.match(r'^[A-Z]{2}\d{2}[A-Z]{0,3}\d{3,4}\b', s.upper()):
+            return PENDING
+        # Reject 10+ char VIN/chassis prefixes like "MALB281CLS 1.2MT"
+        if re.match(r'^[A-Z]{2,5}\d{2,}[A-Z0-9]{4,}', s.upper()):
             return PENDING
         if any(bad in sl for bad in ('your details', 'partner details', 'fuel value', 'cover details', 'standalone own damage', 'proposal number')):
             return PENDING
@@ -2201,7 +2212,9 @@ def get_vehicle(text, company, pages=None):
     # Keep actual PDF Make (e.g. HERO HONDA vs HERO MOTOCORP) for Excel; MineInsu portal rule is handled in extension.
     if make != PENDING:
         make_u = make.upper()
-        if re.search(r'\bHERO\s+[A-Z]\s+HONDA(?:\s+[A-Z])?\b', make_u):
+        if re.match(r'^M\s*&\s*M$', make_u.strip()):
+            make = "MAHINDRA"
+        elif re.search(r'\bHERO\s+[A-Z]\s+HONDA(?:\s+[A-Z])?\b', make_u):
             make = "HERO HONDA"
         elif re.match(r'^HONDA\s+MOTORCYCLE\b', make_u):
             make = "HONDA"
@@ -2566,6 +2579,22 @@ def get_engine_chassis(text, company, pages=None):
 
 def get_idv(text, company):
     comp_lower = (company or "").lower()
+
+    def _prefer_total_idv(base_val):
+        """Prefer explicit Total IDV / Total Value over Basic Vehicle IDV when CNG kit / accessories are present."""
+        base_f = safe_float(base_val)
+        if base_f <= 1000:
+            return base_val
+        best = base_f
+        for m_tidv in re.finditer(
+            r'Total\s+(?:IDV|Insured\s+Declared\s+Value|Sum\s+Insured|Value)\b[^\d\n]{0,30}(?:₹|`|Rs\.?|INR)?\s*([\d,]{4,}(?:\.\d{0,2})?)',
+            text, re.IGNORECASE
+        ):
+            cand_f = safe_float(m_tidv.group(1))
+            if base_f <= cand_f <= base_f * 2.0 and cand_f > best:
+                best = cand_f
+        return str(int(round(best)))
+
     # Royal Sundaram: "Total IDV (Rs.) : 3268801" (must run before generic/Tata/Bajaj row regexes)
     if 'royal sundaram' in comp_lower:
         m_rs_idv = re.search(r'Total\s+IDV\s*\(Rs\.?\)\s*:\s*([\d,]+)', text, re.IGNORECASE)
@@ -2587,11 +2616,12 @@ def get_idv(text, company):
             valid = [v for v in nums if v and int(v) > 1000]
             if valid:
                 return valid[-1]
-        m_us_idv2 = re.search(r'^\s*([\d,]{5,10})\s+0\s+0\s+0\b', text, re.MULTILINE)
+        m_us_idv2 = re.search(r'^\s*([\d,]{5,10})\s+0\s+0\s+0\b([^\n]*)', text, re.MULTILINE)
         if m_us_idv2:
-            v = clean_amount(m_us_idv2.group(1))
-            if v and int(v) >= 10000:
-                return v
+            row_nums = [clean_amount(x) for x in re.findall(r'[\d,]{4,}(?:\.\d{2})?', m_us_idv2.group(0))]
+            valid_us = [v for v in row_nums if v and int(v) >= 10000]
+            if valid_us:
+                return _prefer_total_idv(valid_us[-1])
 
     # Zuno (checked BEFORE generic/Tata/Bajaj row regexes so rightmost Total IDV is always returned!)
     if 'zuno' in comp_lower:
@@ -2602,7 +2632,7 @@ def get_idv(text, company):
                 amounts = [clean_amount(x) for x in re.findall(r'(?:₹|`|Rs\.?)\s*([\d,]+\.?\d*)', m_z_line.group(0))]
             valid = [v for v in amounts if v and int(v) > 1000]
             if valid:
-                return valid[-1]
+                return _prefer_total_idv(valid[-1])
 
     # Cholamandalam: "Total Value (Rs): 253323" (checked BEFORE generic/Tata/Bajaj row regexes!)
     if 'cholamandalam' in comp_lower:
@@ -2645,12 +2675,12 @@ def get_idv(text, company):
             # Filter out standard 15L/10L PA values only when higher/separate IDV candidates exist
             idv_candidates = [(n, v) for n, v in float_nums if 1000 < v < 50000000]
             if len(idv_candidates) >= 2 and abs(idv_candidates[-1][1] - 1500000) < 1:
-                return clean_amount(idv_candidates[-2][0])
+                return _prefer_total_idv(clean_amount(idv_candidates[-2][0]))
             non_pa = [(n, v) for n, v in idv_candidates if abs(v - 1500000) >= 1]
             if non_pa:
-                return clean_amount(non_pa[-1][0])
+                return _prefer_total_idv(clean_amount(non_pa[-1][0]))
             if idv_candidates:
-                return clean_amount(idv_candidates[-1][0])
+                return _prefer_total_idv(clean_amount(idv_candidates[-1][0]))
 
     # Tata AIG CV: "6. Insured’s Declared Value: 576000"
     if 'tata' in comp_lower:
