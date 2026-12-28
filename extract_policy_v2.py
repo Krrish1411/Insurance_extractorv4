@@ -829,6 +829,13 @@ def get_expiry(text, company, start_date=None, pages=None):
             d = _valid_exp(hit)
             if d: return d
 
+    if 'liberty' in (company or '').lower():
+        m_lib = re.search(r'Period\s+of\s+Insurance.*?\bTo\b[^\n]{0,80}?\(?(\d{2}/\d{2}/\d{4})\)?', clean, re.IGNORECASE | re.DOTALL)
+        if m_lib:
+            d = _valid_exp(m_lib.group(1))
+            if d:
+                return d
+
     # Generic from -> to
     for m in re.finditer(
         r'(?:from|From)[^\n]{0,80}?(\d{1,2}[/\-]\d{1,2}[/\-]\d{4}|\d{1,2}-[A-Za-z]{3}-\d{2,4})'
@@ -1771,6 +1778,12 @@ def get_ncb(text, company="", pages=None):
         return BLANK
 
     # 1. Explicit Current Policy NCB lines FIRST (never grab "NCB in Previous Policy"!)
+    # SBI Page-1 Current Schedule: "NCB (%)   25%" (must run BEFORE Page-4 Previous Policy "No Claim Bonus % 20%"!)
+    if 'sbi' in comp_low:
+        m_sbi_p1 = re.search(r'\bNCB\s*\(%\)\s*(\d{1,2})\s*%', schedule_text, re.IGNORECASE)
+        if m_sbi_p1:
+            return m_sbi_p1.group(1)
+
     # SBI: "No Claim Bonus %   20%"
     m = re.search(r'No\s+Claim\s+Bonus\s*%\s*(\d{1,2})\s*%', text, re.IGNORECASE)
     if m: return m.group(1)
@@ -3576,6 +3589,9 @@ def extract_all(pdf_path):
         else:
             return dict(
                 scanned_manual_required=True,
+                is_scanned_pdf=True,
+                needs_ocr=True,
+                ocr_warning="Scanned image-only PDF",
                 pending_doc=False, client_name=BLANK, ins_com=BLANK,
                 insu_br="AHMEDABD", prod="Motor", sub_product="Motor - 4w Package",
                 cc=BLANK, reg_no=BLANK, make=BLANK, model=BLANK, mfg_year=BLANK,
@@ -3707,6 +3723,7 @@ def extract_all(pdf_path):
         bank_name=BLANK, chq_no=BLANK, chq_date=BLANK, chq_amount=BLANK,
         policy_no=pol_no, start_date=start_date, expiry=expiry, intermediary=intermediary,
         health_members=health_members,
+        is_scanned_pdf=(len((text or "").strip()) < 40),
     )
     try:
         from learning_engine import learning_engine
