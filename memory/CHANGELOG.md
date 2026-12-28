@@ -2,6 +2,10 @@
 
 *(Keep only the latest 10 entries; newest at top.)*
 
+## 2026-12-28 (5) — AI Audit Phase 2: Lightning Gmail Sync & 12-Policy Batch Packager
+- **Gmail Sync (`extension/gmail/audit.js`, `extension/background.js`):** Captured `matchedUidMap` from read-only `view=pt` + cached/snippet UID hits (zero mail opens), fixed pre-existing `resultsEl`→`resEl` bug, and added **`⚡ Sync N Gmail Subjects to AI Audit (:5052)`** routed cleanly via background worker bridge.
+- **Sync, Portal Upload & Batch Packager (`core/ai_audit_engine.py`, `routes/ai_audit_routes.py`):** Added `/api/ai-audit/gmail-sync` (`gmail_uid_index.json`), `/api/ai-audit/upload-portal-xls` (`portal_index.json`), `_compact_layout_text()` (pages 1–3, `5500` chars cap), and `/api/ai-audit/build-batches` (`batch_XX.json` + Fix-As-You-Go `batch_XX_prompt.md`, clamped `5–15`, default `12`, `only_pending` carry-forward).
+
 ## 2026-12-28 (4) — AI Audit Phase 1: Audit vs Benchmark UI Split & Safe UID Vault Downloader
 - **Audit Engine (`core/ai_audit_engine.py`):** Added run manager, UID range/list queue builder (clamped batch size `12`/`15`), legacy benchmark cache fallback, and atomic manifest/config storage under gitignored `data/ai_audit/` and `~/Downloads/Entry/audit_vault/`.
 - **Flask Blueprint (`routes/ai_audit_routes.py`, `app.py`):** Added `/api/ai-audit/runs`, `/api/ai-audit/queue`, `/api/ai-audit/ingest` (with `is_safe_ingest_path`), and inline `/api/ai-audit/pdf/<run_id>/<uid>`.
@@ -42,7 +46,3 @@
 ## 2026-12-19 (4) — Phase 4: 3-Way Day-End Verifier Foundation
 - **New Module (`core/day_end_verifier.py`):** Zero-dependency stdlib HTML `.xls` parser (`parse_html_xls`) for MineInsu `PutUpRegister.xls` exports + 5-bucket reconciliation (`matched`, `amount_mismatch`, `missing_in_portal`, `missing_in_excel`, `missing_uid_in_mail`).
 - **Verification:** Verified with mock HTML `.xls` unit check (`DAY_END_VERIFIER_OK`).
-
-## 2026-12-19 (3) — Phase 3: Cleanup (Removed Unused Studio UI & Stale :5051 Refs)
-- **Removed Unused Studio UI (`templates/studio.html`, `routes/extract_routes.py`, `templates/index.html`):** Deleted the unused 1,004-line `studio.html` template, removed `/studio` route, and cleaned up the `✨ Studio` header link.
-- **Docs Sync (`README.md`, `UPCOMING_FEATURES.md`):** Updated stale `:5051` port references to `:5052`.

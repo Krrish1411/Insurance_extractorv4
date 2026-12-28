@@ -432,6 +432,23 @@
         const prefix = getGmailAccountPrefix();
 
         const myEmails = getMyGmailIdentities();
+        const matchedUidMap = {};
+        const recordMatchedUid = (rawUid, snap, extra = {}) => {
+          if (!rawUid || rawUid === "ALREADY_DONE") return;
+          const cleanUid = String(rawUid).replace(/\D+/g, "");
+          if (!cleanUid) return;
+          matchedUidMap[cleanUid] = {
+            uid: cleanUid,
+            tid: snap.tid,
+            subject: snap.subj || "",
+            sender: snap.sender || "",
+            dateStr: extra.dateStr || snap.dateStr || "",
+            link: `${window.location.origin}${prefix}/#all/${encodeURIComponent(snap.tid)}`,
+            lastPreview: extra.lastPreview || snap.snippet || "",
+            msgCount: Number(extra.msgCount) || 1
+          };
+        };
+
         for (const t of threads) {
           if (isSelfInwardSheetMail(t)) { ignoredSelfInward++; continue; }
           if (/already\s*done.*ignore|ignore\s*(?:this\s*)?(?:entry|pls|please)/i.test(t.snippet || "")) {
@@ -441,9 +458,19 @@
           }
           if (t.hasMe) {
             const snipUid = extractUniqueIdFromMessageText(t.snippet, customRe);
-            if (snipUid) { cache[t.tid] = snipUid; verifiedCount++; continue; }
+            if (snipUid) {
+              cache[t.tid] = snipUid;
+              recordMatchedUid(snipUid, t);
+              verifiedCount++;
+              continue;
+            }
           }
-          if (cache[t.tid]) { cachedSkip++; verifiedCount++; continue; }
+          if (cache[t.tid]) {
+            recordMatchedUid(cache[t.tid], t);
+            cachedSkip++;
+            verifiedCount++;
+            continue;
+          }
           toFetch.push(t);
         }
 
@@ -461,6 +488,11 @@
               const parsed = await fetchThreadViaPrintView(item.tid, customRe, myEmails);
               if (parsed.foundUid) {
                 cache[item.tid] = parsed.foundUid;
+                recordMatchedUid(parsed.foundUid, item, {
+                  dateStr: parsed.lastDate || item.dateStr,
+                  lastPreview: parsed.lastPreview || item.snippet,
+                  msgCount: parsed.msgCount
+                });
                 verifiedCount++;
               } else {
                 missing.push({
@@ -562,8 +594,51 @@
               sendBtn.textContent = "⚠️ Failed — Retry Send to Workstation";
             }
           };
-          resultsEl.appendChild(sendBtn);
+          resEl.appendChild(sendBtn);
         }
+
+        const matchedCount = Object.keys(matchedUidMap).length;
+        const syncAuditBtn = document.createElement("button");
+        syncAuditBtn.type = "button";
+        syncAuditBtn.textContent = `⚡ Sync ${matchedCount} Gmail Subjects to AI Audit (:5052)`;
+        syncAuditBtn.style.cssText = "margin-top:8px;margin-left:8px;padding:6px 10px;border-radius:6px;border:1px solid #818cf8;background:#1e1b4b;color:#e0e7ff;font-size:11px;font-weight:700;cursor:pointer;";
+        syncAuditBtn.onclick = async () => {
+          syncAuditBtn.disabled = true;
+          syncAuditBtn.textContent = "Syncing...";
+          const syncPayload = {
+            uid_map: matchedUidMap,
+            from_date: fromDate,
+            to_date: toDate,
+            synced_at: new Date().toISOString()
+          };
+          try {
+            let d = null;
+            if (typeof chrome !== "undefined" && chrome.runtime && chrome.runtime.sendMessage) {
+              const swRes = await new Promise((resolve) => {
+                chrome.runtime.sendMessage({ type: "AI_AUDIT_GMAIL_SYNC", payload: syncPayload }, (resp) => {
+                  if (chrome.runtime.lastError) resolve(null);
+                  else resolve(resp);
+                });
+              });
+              if (swRes?.ok && swRes.data?.ok) d = swRes.data;
+            }
+            if (!d) {
+              const r = await fetch("http://127.0.0.1:5052/api/ai-audit/gmail-sync", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify(syncPayload),
+              });
+              const jd = await r.json().catch(() => ({}));
+              if (!r.ok || !jd.ok) throw new Error(jd.error || "Workstation not reachable");
+              d = jd;
+            }
+            syncAuditBtn.textContent = `✅ Synced ${d.added_or_updated ?? matchedCount} Gmail UIDs & Subjects to AI Audit (total: ${d.total_indexed ?? matchedCount})`;
+          } catch (err) {
+            syncAuditBtn.disabled = false;
+            syncAuditBtn.textContent = `⚠️ Sync Failed — Retry (${matchedCount} UIDs)`;
+          }
+        };
+        resEl.appendChild(syncAuditBtn);
       } finally {
         if (window.location.hash !== origHash) window.location.hash = origHash;
         uidAuditRunning = false;

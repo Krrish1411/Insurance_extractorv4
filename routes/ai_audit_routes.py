@@ -1,6 +1,7 @@
 """AI Audit & Verification Suite API routes (Phase 1: runs, UID queue, vault ingest, inline PDF)."""
 
 import os
+import tempfile
 import traceback
 from flask import Blueprint, jsonify, request, send_file
 
@@ -9,6 +10,79 @@ from core.benchmark_engine import DEFAULT_BENCHMARK_DIR
 from core.runtime import is_safe_ingest_path
 
 ai_audit_bp = Blueprint("ai_audit", __name__)
+
+
+@ai_audit_bp.route("/api/ai-audit/gmail-sync", methods=["POST"])
+def api_ai_audit_gmail_sync():
+    try:
+        data = request.get_json(silent=True) or {}
+        uid_map = data.get("uid_map")
+        if not isinstance(uid_map, dict):
+            return jsonify({"ok": False, "error": "uid_map object is required"}), 400
+        res = audit_eng.merge_gmail_uid_index(
+            uid_map,
+            from_date=data.get("from_date", ""),
+            to_date=data.get("to_date", ""),
+            synced_at=data.get("synced_at", ""),
+        )
+        return jsonify({"ok": True, **res})
+    except Exception as exc:
+        traceback.print_exc()
+        return jsonify({"ok": False, "error": str(exc)}), 500
+
+
+@ai_audit_bp.route("/api/ai-audit/upload-portal-xls", methods=["POST"])
+def api_ai_audit_upload_portal_xls():
+    tmp_path = None
+    try:
+        run_id = audit_eng.sanitize_run_id(request.form.get("run_id") or request.args.get("run_id"))
+        fobj = request.files.get("file") or request.files.get("portal_xls")
+        if fobj and fobj.filename:
+            ext = os.path.splitext(fobj.filename)[1].lower()
+            if ext not in (".xls", ".xlsx"):
+                return jsonify({"ok": False, "error": "Only .xls or .xlsx files are supported"}), 400
+            fd, tmp_path = tempfile.mkstemp(suffix=ext)
+            os.close(fd)
+            fobj.save(tmp_path)
+            info = audit_eng.save_portal_index(run_id, tmp_path, filename=fobj.filename)
+            return jsonify({"ok": True, **info})
+
+        data = request.get_json(silent=True) or {}
+        run_id = audit_eng.sanitize_run_id(data.get("run_id") or run_id)
+        file_path = os.path.abspath(os.path.expanduser(str(data.get("file_path") or "").strip()))
+        if not file_path or not os.path.isfile(file_path):
+            return jsonify({"ok": False, "error": "Upload a .xls/.xlsx file or provide a valid file_path"}), 400
+        if not is_safe_ingest_path(file_path):
+            return jsonify({"ok": False, "error": "Access denied: path outside allowed folder"}), 403
+        info = audit_eng.save_portal_index(run_id, file_path, filename=os.path.basename(file_path))
+        return jsonify({"ok": True, **info})
+    except Exception as exc:
+        traceback.print_exc()
+        return jsonify({"ok": False, "error": str(exc)}), 500
+    finally:
+        if tmp_path and os.path.exists(tmp_path):
+            try:
+                os.unlink(tmp_path)
+            except OSError:
+                pass
+
+
+@ai_audit_bp.route("/api/ai-audit/build-batches", methods=["POST"])
+def api_ai_audit_build_batches():
+    try:
+        data = request.get_json(silent=True) or {}
+        run_id = audit_eng.sanitize_run_id(data.get("run_id"))
+        batch_size = audit_eng.clamp_batch_size(data.get("batch_size"))
+        only_pending = bool(data.get("only_pending", False))
+        res = audit_eng.build_ai_audit_batches(
+            run_id=run_id,
+            batch_size=batch_size,
+            only_pending=only_pending,
+        )
+        return jsonify({"ok": True, **res})
+    except Exception as exc:
+        traceback.print_exc()
+        return jsonify({"ok": False, "error": str(exc)}), 500
 
 
 @ai_audit_bp.route("/api/ai-audit/runs", methods=["GET"])

@@ -597,6 +597,12 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         return;
       }
 
+      if (msg.type === "AI_AUDIT_GMAIL_SYNC") {
+        const data = await apiRequest("/api/ai-audit/gmail-sync", "POST", msg.payload || {});
+        sendResponse({ ok: true, data });
+        return;
+      }
+
       if (msg.type === "FETCH_CASE_ATTACHMENTS") {
         const fid = encodeURIComponent(msg.file_id || "");
         const sid = encodeURIComponent(msg.session_id || "");
