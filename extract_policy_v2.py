@@ -371,6 +371,17 @@ def get_name(text, company, pages=None):
         m = re.search(r'Name:\s+([A-Z][A-Z\s\.]{3,50}?)(?:\s{2,}|Partner|$)', text, re.MULTILINE)
         if m: return _fix_name(m.group(1))
 
+    # Bajaj explicit header: "Insured Name SOLAR-Q GREENX PRIVATE LIMITED Policy Number OG-..."
+    if 'bajaj' in comp_low:
+        m_bi = re.search(
+            r'Insured\s+Name\s*:?\s+([A-Za-z0-9][A-Za-z0-9\s\.\-&,/]{3,75}?)(?=\s+Policy\s+Number\b|\s{2,}|\n|$)',
+            text, re.IGNORECASE
+        )
+        if m_bi:
+            cand = _fix_name(m_bi.group(1))
+            if cand != PENDING and cand.lower() not in ('limited', 'private limited', 'policy number', 'insured name'):
+                return cand
+
     # Bajaj Renewal Invitation: "Dear Akashkumar Mukeshbhai Patel," (before generic ICICI patterns)
     if 'bajaj' in comp_low and 'renewal invitation' in text.lower():
         m_br = re.search(r'^\s*Dear\s+([A-Za-z][A-Za-z\s\.]{3,60}?)\s*,?\s*$', text, re.MULTILINE)
@@ -1349,9 +1360,11 @@ def get_vehicle(text, company, pages=None):
             if m:
                 cc = m.group(1)
 
-        # Go Digit Mfg Year
+        # Go Digit Mfg Year (handles both "Year of Manufacture 2022" and wrapped "Manufacturing 2018/--")
         if mfg == PENDING:
             m = re.search(r'Year\s+of\s+Manufacture\s*[:\-]?\s*(20\d{2}|19[5-9]\d)\b', text, re.IGNORECASE)
+            if not m:
+                m = re.search(r'\bManufacturing\s+(20\d{2}|19[5-9]\d)(?:/--|\b)', text, re.IGNORECASE)
             if not m:
                 m = re.search(r'(?:Year\s+of\s+Regn|Regn/Year\s+of|Regn\./?|Mfg\.?)\s*.*?(20\d{2}|19[5-9]\d)', text, re.IGNORECASE)
             if m:
@@ -2239,13 +2252,25 @@ def get_sum_insured(text):
         if v and int(v) >= 10000:
             return v
 
-    # Bajaj / Go Digit Employee Compensation (WC): "Total Declared wages" (never match Medical Expenses 200000!)
+    # Bajaj / Go Digit Employee Compensation (WC): pick HIGHEST single row wage (never sum, never Medical Expenses 200000!)
     if re.search(r"employee'?s?\s*compensation|workmen\s*compensation|total\s+declared\s+wages", low):
-        m_wc_tot = re.search(r'Total\s+Declared\s+wages[^\d\n]{0,40}(?:Rs\.?|₹)?\s*([\d,]{5,12})', text, re.IGNORECASE)
-        if m_wc_tot:
-            v = clean_amount(m_wc_tot.group(1))
-            if v and int(v) >= 50000:
-                return v
+        wc_candidates = []
+        for m_hdr in re.finditer(r'(?:Total\s+)?Declared\s+wages[^\n]*', text, re.IGNORECASE):
+            block = text[m_hdr.start():m_hdr.start() + 900]
+            for ln in block.splitlines()[:15]:
+                if re.search(r'medical\s+expenses|endorsement|do\s+you\s+maintain', ln, re.IGNORECASE):
+                    break
+                for m_amt in re.finditer(r'(?:Rs\.?|₹|INR)\s*([\d,]{5,12})', ln, re.IGNORECASE):
+                    v = clean_amount(m_amt.group(1))
+                    if v and int(v) >= 50000:
+                        wc_candidates.append(int(v))
+        if not wc_candidates:
+            for m_inline in re.finditer(r'(?:Total\s+)?Declared\s+wages[^\d\n]{0,40}([\d,]{5,12})', text, re.IGNORECASE):
+                v = clean_amount(m_inline.group(1))
+                if v and int(v) >= 50000:
+                    wc_candidates.append(int(v))
+        if wc_candidates:
+            return str(max(wc_candidates))
 
     # Explicit "Total Sum Insured" / "Limit of Indemnity" / "Accidental Death Benefit" BEFORE hardcoded fallbacks
     m_exp_si = re.search(r'(?:Total\s+Sum\s+Insured|Limit\s+of\s+Indemnity|Sum\s+Insured\s+Opted|Accidental\s+Death\s+Benefit)\s*:?\s*(?:Rs\.?|₹|\$)?\s*([\d,]{5,12}(?:\.\d+)?)', text, re.IGNORECASE)
@@ -2558,7 +2583,7 @@ def get_premiums(text, company, pages=None, col_text=""):
                 r['net'] = _last_amount_in_row(find_same_row_value_in_column(pages, r'Net\s+Premium\b', 0, 340)) or r['net']
             r['od'] = _last_amount_in_row(find_same_row_value_in_column(pages, r'Total\s+OD\s+Premium\b', 0, 340)) or r['od']
             if not r['od']:
-                m_dg_od_exact = re.search(r'(?:^|\n)\s*Own\s+Damage\s+Premium\s*\([`₹]\)\s*([\d,]+\.\d{2})', text, re.IGNORECASE)
+                m_dg_od_exact = re.search(r'(?:^|\n)\s*Own\s+Damage\s+Premium\s*\([`₹Rs\.]*\)\s*(?:[A-Za-z]{1,3}\s+)?([\d,]+\.\d{2})', text, re.IGNORECASE)
                 if m_dg_od_exact:
                     r['od'] = clean_amount(m_dg_od_exact.group(1))
             if not r['od']:
@@ -2568,13 +2593,15 @@ def get_premiums(text, company, pages=None, col_text=""):
                 r['tp'] = _last_amount_in_row(find_same_row_value_in_column(pages, r'(?:Total\s+)?Liability\s+Premium\b', 250, 595))
 
         if not r['od']:
-            od_m = re.search(r'(?<!Basic\s)(?<!Total\s)Own\s+Damage\s+Premium\s*\([`₹Rs\.]*\)\s*([\d,]+\.\d{2})', text, re.IGNORECASE)
+            od_m = re.search(r'(?<!Basic\s)(?<!Total\s)Own\s+Damage\s+Premium\s*\([`₹Rs\.]*\)\s*(?:[A-Za-z]{1,3}\s+)?([\d,]+\.\d{2})', text, re.IGNORECASE)
             if not od_m: od_m = re.search(r'Total\s+(?:Basic\s+)?Own\s+Damage\s+Premium[^\d\n]{0,20}([\d,]+\.\d{2})', src_col, re.IGNORECASE)
             if not od_m: od_m = re.search(r'Total\s+OD\s+Premium[^\d\n]{0,20}([\d,]+\.\d{2})', src_col, re.IGNORECASE)
             if not od_m: od_m = re.search(r'Total\s+OD\s+Premium[^\d\n]{0,20}([\d,]+\.\d{2})', text, re.IGNORECASE)
             if od_m: r['od'] = clean_amount(od_m.group(1))
         if not r['tp']:
-            tp_m = re.search(r'(?:Total\s+)?(?:Act|Liability)\s+Premium.*?(?:`|₹|Rs\.?|INR)\s*([\d,]+\.?\d*)', src_col, re.IGNORECASE)
+            tp_m = re.search(r'Total\s+Act\s+Premium\s*\([^\)]*\)\s*(?:[A-Za-z]{1,3}\s+)?([\d,]+\.\d{2})', text, re.IGNORECASE)
+            if not tp_m:
+                tp_m = re.search(r'(?:Total\s+)?(?:Act|Liability)\s+Premium.*?(?:`|₹|Rs\.?|INR)\s*(?:[A-Za-z]{1,3}\s+)?([\d,]+\.?\d*)', src_col, re.IGNORECASE)
             if not tp_m and not re.search(r'OWN\s+DAMAGE\s+PREMIUM\s*\[A\]', text, re.I):
                 tp_m = re.search(r'Basic\s+Third-Party[^\d\n]{0,30}([\d,]+\.\d{2})', text, re.IGNORECASE)
             if tp_m: r['tp'] = clean_amount(tp_m.group(1))
@@ -2648,11 +2675,13 @@ def get_premiums(text, company, pages=None, col_text=""):
             m_a = re.search(r'Total\s+Liability\s+Premium\s*\(A\)\s*:?\s*[₹Rs\.]*\s*([\d,]+\.?\d*)', t_clean, re.I)
             m_b = re.search(r'Total\s+Legal\s+Liability\s+Premium\s*\(B\)\s*:?\s*[₹Rs\.]*\s*([\d,]+\.?\d*)', t_clean, re.I)
             m_d = re.search(r'Total\s+Own\s+Damage\s+Premium\s*\(D\)\s*:?\s*[₹Rs\.]*\s*([\d,]+\.?\d*)', t_clean, re.I)
+            m_e = re.search(r'Total\s+Add[\s\-]*On\s+Premium\s*\(E\)\s*:?\s*[₹Rs\.]*\s*([\d,]+\.?\d*)', t_clean, re.I)
             tp_sum = (safe_float(m_a.group(1)) if m_a else 0.0) + (safe_float(m_b.group(1)) if m_b else 0.0)
             if tp_sum > 0:
                 r['tp'] = str(int(round(tp_sum)))
             if m_d:
-                r['od'] = clean_amount(m_d.group(1))
+                od_sum = safe_float(m_d.group(1)) + (safe_float(m_e.group(1)) if m_e else 0.0)
+                r['od'] = str(int(round(od_sum)))
         # Search BOTH column-split text and full horizontal text (Tata SA OD puts label on left and ₹ + amount on far right)
         for cand_src in (src_col.replace('\ufffe', ''), text.replace('\ufffe', '')):
             if not r['gross']:
@@ -3705,6 +3734,13 @@ def extract_all(pdf_path):
         fuel = 'Petrol'
         portal_fuel = 'Petrol+CNG'
 
+    if 'icici' in (company or '').lower() and (prod or '').lower() == 'health':
+        if prems.get('gross') and prems.get('net') and prems['gross'] != prems['net']:
+            if re.search(r'Total\s+Tax\s+Payable\s*:?\s*0(?:\.00)?\b', text, re.I) and re.search(r'Stamp\s+Duty\s*:?\s*[₹Rs\.]*\s*(\d+)', text, re.I):
+                prems['net'] = prems['gross']
+                if comm_pre == '' or comm_pre != prems['net']:
+                    comm_pre = prems['net']
+
     res = dict(
         scanned_manual_required=scanned_ocr_used,
         scanned_ocr_used=scanned_ocr_used,
@@ -3723,7 +3759,7 @@ def extract_all(pdf_path):
         bank_name=BLANK, chq_no=BLANK, chq_date=BLANK, chq_amount=BLANK,
         policy_no=pol_no, start_date=start_date, expiry=expiry, intermediary=intermediary,
         health_members=health_members,
-        is_scanned_pdf=(len((text or "").strip()) < 40),
+        is_scanned_pdf=(bool(scanned_ocr_used) or len((text or "").strip()) < 40),
     )
     try:
         from learning_engine import learning_engine
