@@ -302,8 +302,49 @@ def get_name(text, company, pages=None):
             if cand != PENDING:
                 return cand
 
-    # Shriram: "Insured's Code/ Name IN-49995951 / MR. BHAGIRATH   GSTIN...\n HANUMANA RAM"
+    # HDFC Health: "Policy Holder's Name ..." / "Dear Mr/Mrs/Ms ..."
+    if 'hdfc' in comp_low:
+        m_hh = re.search(r"Policy\s+Holder['’]?s\s+Name\s+([A-Za-z][A-Za-z\s\.]{3,55}?)(?:\s{2,}|\n|$)", text, re.IGNORECASE)
+        if not m_hh:
+            m_hh = re.search(r'Dear\s+(?:Mr|Mrs|Ms|Shri|Smt)\.?\s+([A-Za-z][A-Za-z\s\.]{3,55}?)(?:,|\s{2,}|\n|$)', text, re.IGNORECASE)
+        if m_hh:
+            cand = _fix_name(m_hh.group(1))
+            if cand != PENDING and 'member id' not in cand.lower() and 'date of birth' not in cand.lower():
+                return cand
+
+    # Oriental Health: "Insured Name : ..."
+    if 'oriental' in comp_low:
+        m_or = re.search(r'Insured\s+Name\s*:\s*([A-Za-z][A-Za-z\s\.]{2,55}?)(?:\s*\(GSTIN|\s{3,}|\n|$)', text, re.IGNORECASE)
+        if m_or:
+            cand = _fix_name(m_or.group(1))
+            if cand != PENDING:
+                return cand
+
+    # United India SME: "Name Of Insured M/s. ..."
+    if 'united india' in comp_low:
+        m_ui = re.search(r'Name\s+Of\s+Insured\s+(?:M/s\.?\s+)?([A-Za-z0-9][A-Za-z0-9\s\.\-&]{2,60}?)(?:\s*/\s*\d|\s{3,}|\n|$)', text, re.IGNORECASE)
+        if m_ui:
+            cand = _fix_name(m_ui.group(1))
+            if cand != PENDING:
+                return cand
+
+    # Future Generali: "Name of : ..." / "Dear MR/MRS/MS ..."
+    if 'future' in comp_low:
+        m_fg = re.search(r'Name\s+of\s*:\s*([A-Za-z][A-Za-z\s\.]{3,55}?)(?:\s{3,}|GCI|\n|$)', text, re.IGNORECASE)
+        if not m_fg:
+            m_fg = re.search(r'Dear\s+(?:MR|MRS|MS)\.?\s+([A-Za-z][A-Za-z\s\.]{3,55}?)(?:,|\s{2,}|\n|$)', text, re.IGNORECASE)
+        if m_fg:
+            cand = _fix_name(m_fg.group(1))
+            if cand != PENDING:
+                return cand
+
+    # Shriram: "Insured's Code/ Name IN-49995951 / MR. NAME   GSTIN...\n SURNAME"
     if 'shri ram' in comp_low or 'shriram' in comp_low:
+        m_scv = re.search(r"Insured'?s?\s+Code/\s*Name\s+[A-Z0-9\-]+\s*/\s*(?:M/S\.?\s+)?([A-Za-z0-9][A-Za-z0-9\s\.\-&]{2,55}?)(?:\s{3,}|GSTIN|\n|$)", text, re.IGNORECASE)
+        if m_scv:
+            cand = _fix_name(m_scv.group(1))
+            if cand != PENDING:
+                return cand
         m = re.search(r"Insured'?s?\s+Code/\s*Name\s+(?:[A-Z]{1,4}-\d+\s*/\s*)?([A-Za-z][A-Za-z\s\.&]{3,55}?)(?:\s+GSTIN|\s{2,}|\n)([^\n]*\n\s*([A-Z][A-Z\s\.]{2,35}?)\s*(?:\n|Insured\s+Address))?", text, re.IGNORECASE)
         if m:
             full_n = m.group(1).strip()
@@ -325,7 +366,12 @@ def get_name(text, company, pages=None):
     if 'tata' in comp_low:
         text_clean = text.replace('\ufffe', '')
         
-        # 1. "Name Mr. Hardikkumar Chauhan" or "Insured Name Astha Kalpesh Bhavsar"
+        # 1. "INSURED NAME : 3 BUTTERFLIES" or "Name Mr. ..." (allows leading digits for firm names)
+        m = re.search(r'INSURED\s+NAME\s*:\s*([A-Za-z0-9][A-Za-z0-9\s\.\-&]{2,55}?)(?:\s{3,}|To:|\n|$)', text_clean, re.IGNORECASE)
+        if m:
+            cand = _fix_name(m.group(1))
+            if cand != PENDING and cand.upper() not in ('TATA AIG', 'POLICY', 'SCHEDULE', 'ADDRESS', 'DETAILS'):
+                return cand
         m = re.search(r'(?:Insured|Proposer|Policyholder|Insured’s|Insureds)?\s*Name\s*(?::|Is)?\s*(?:Mrs\.?|Mr\.?|Ms\.?|M/S\.?|Dr\.?)?\s*([A-Z][A-Za-z0-9\s\.\-]{3,40}?)(?:\n|\s{3,}|Policy|Address|GSTIN|Client)', text_clean, re.IGNORECASE)
         if m:
             cand = _fix_name(m.group(1))
@@ -347,37 +393,68 @@ def get_name(text, company, pages=None):
             if cand != PENDING:
                 return cand
 
-    # Go Digit specific name patterns
+    # Go Digit specific name patterns (never leak right-column Partner/Agent Name!)
     if 'digit' in (company or '').lower():
+        _dg_ag_key = re.sub(r'\s+', ' ', (get_intermediary(text, company) or '')).strip().lower()
+        def _not_dg_agent(cand_name):
+            if not cand_name or cand_name == PENDING:
+                return False
+            ck = re.sub(r'\s+', ' ', cand_name).strip().lower()
+            if ck in ('insured details and policy details', 'insured details', 'policy details', 'partner name', 'partner details'):
+                return False
+            if _dg_ag_key and ck == _dg_ag_key:
+                return False
+            return True
+
+        m = re.search(r'Hi,\s*([A-Za-z][A-Za-z\s\.]{3,50})\s*!', text)
+        if m:
+            cand = _fix_name(m.group(1))
+            if _not_dg_agent(cand):
+                return cand
+
+        # In 2-column "Your Details | Partner Details" or "Insured Details | Policy Details", read LEFT half only
+        m_dg_hdr = re.search(r'(?:Your\s+Details|Insured\s+Details)[^\n]*?(?:Partner\s+Details|Policy\s+Details)', text, re.IGNORECASE)
+        if m_dg_hdr:
+            left_lines = [ln[:55] for ln in text[m_dg_hdr.end():m_dg_hdr.end() + 500].splitlines()[:8]]
+            left_blk = "\n".join(left_lines)
+            m_left_n = re.search(r'(?:^|\n)\s*(?:\d+\s+)?Name\s*:?\s+([A-Z][A-Za-z\s\.\&]{3,45}?)(?:\s{2,}|\n|$)', left_blk)
+            if m_left_n:
+                cand = _fix_name(m_left_n.group(1))
+                if _not_dg_agent(cand):
+                    return cand
+
         m_dg_lr = re.search(
             r'(?:^|\n)\s*(?:\d+\s+)?Name\s*:?\s+([A-Z][A-Z\s\.\&]{3,55}?)(?=\s{2,}(?:Partner\s+)?Name\b|\s+Partner\s+Name|\s+Vehicle\s+Registration|\s+Policy\s+Number|\s+Address|\n|$)',
             text, re.MULTILINE
         )
         if m_dg_lr:
             cand = _fix_name(m_dg_lr.group(1))
-            if cand != PENDING and cand.lower() not in ('insured details and policy details', 'insured details', 'policy details', 'partner name'):
+            if _not_dg_agent(cand):
                 return cand
 
         m = re.search(r'Name\s+([A-Z\s]{4,40})\s+Vehicle\s+Registration\s+No\.', text)
-        if m: return _fix_name(m.group(1))
+        if m:
+            cand = _fix_name(m.group(1))
+            if _not_dg_agent(cand):
+                return cand
 
         m = re.search(r'([A-Z\s]{4,50})\n\s*Name:\s*$', text, re.MULTILINE)
         if m:
             cand = _fix_name(m.group(1))
-            if cand != PENDING and cand.lower() not in ('insured details and policy details', 'insured details'):
+            if _not_dg_agent(cand):
                 return cand
 
         m = re.search(r'Name\s+([A-Z0-9\s&]{3,40}?)(?:\s+Policy\s+Number|\s+Address|\n|$)', text)
         if m:
             cand = _fix_name(m.group(1))
-            if cand != PENDING and cand.lower() not in ('insured details and policy details', 'insured details', 'policy details'):
+            if _not_dg_agent(cand):
                 return cand
 
-        m = re.search(r'Hi,\s*([A-Z0-9\s&]{3,40})\s*!', text)
-        if m: return _fix_name(m.group(1))
-
         m = re.search(r'Name:\s+([A-Z][A-Z\s\.]{3,50}?)(?:\s{2,}|Partner|$)', text, re.MULTILINE)
-        if m: return _fix_name(m.group(1))
+        if m:
+            cand = _fix_name(m.group(1))
+            if _not_dg_agent(cand):
+                return cand
 
     # Bajaj explicit header: "Insured Name SOLAR-Q GREENX PRIVATE LIMITED Policy Number OG-..."
     if 'bajaj' in comp_low:
@@ -962,32 +1039,33 @@ def get_expiry(text, company, start_date=None, pages=None):
 # ─── Registration number ──────────────────────────────────────────────────────
 
 def get_reg(text):
+    t_norm = (text or "").replace('\xad', '-')
     # Kiwi / New vehicle: "Registration No.   NEW"
-    if re.search(r'Registration\s+No\.?\s+NEW\b', text, re.IGNORECASE):
+    if re.search(r'Registration\s+No\.?\s+NEW\b|\bNEW\s+VEHICLE\b', t_norm, re.IGNORECASE):
         return 'NEW'
 
-    # Shriram wrapped reg: "GJ - 01 - HZ -   6006678 &   HONDA...\n 5060 &"
-    m_sr_reg = re.search(r'\b([A-Z]{2}\s*-\s*\d{2}\s*-\s*[A-Z]{1,3})\s*-[^\n]*\n\s*(\d{4})\b', text)
+    # Shriram / Liberty wrapped reg: "GJ - 01 - HZ - ... \n 5060" or "GJ 01 HU ...\n 4605"
+    m_sr_reg = re.search(r'\b([A-Z]{2}\s*[-–]?\s*\d{2}\s*[-–]?\s*[A-Z]{1,3})\s*[-–]?[^\n]*\n\s*(\d{4})\b', t_norm)
     if m_sr_reg:
-        return re.sub(r'[\s\-]+', '', m_sr_reg.group(1) + m_sr_reg.group(2)).upper()
+        return re.sub(r'[\s\-–]+', '', m_sr_reg.group(1) + m_sr_reg.group(2)).upper()
 
     # Tata AIG: "Registration No.                       GJ 27 R 2364" or "Registration number: GJ27TG3866"
-    m = re.search(r'Registration\s*(?:No\.?|number:?)\s*:?\s*([A-Z]{2}\s*\d{2}\s*[A-Z]{1,3}\s*\d{4})', text, re.IGNORECASE)
+    m = re.search(r'Registration\s*(?:No\.?|number:?)\s*:?\s*([A-Z]{2}\s*\d{2}\s*[A-Z]{1,3}\s*\d{4})', t_norm, re.IGNORECASE)
     if m:
         return re.sub(r'\s+', '', m.group(1)).upper()
 
     # Go Digit: "Registration Number:           GJ01KV5351"
-    m = re.search(r'Registration\s+Number\s*:?\s+([A-Z]{2}\s*\d{2}\s*[A-Z]{1,3}\s*\d{4})', text)
+    m = re.search(r'Registration\s+Number\s*:?\s+([A-Z]{2}\s*\d{2}\s*[A-Z]{1,3}\s*\d{4})', t_norm)
     if m:
         return re.sub(r'\s+', '', m.group(1)).upper()
 
     # 4-digit registration: "GJ-01-RS-7453" or "GJ27CM5820"
-    m = re.search(r'\b([A-Z]{2}[-\s]?\d{2}[-\s]?[A-Z]{1,3}[-\s]?\d{4})\b', text)
+    m = re.search(r'\b([A-Z]{2}[-\s]?\d{2}[-\s]?[A-Z]{1,3}[-\s]?\d{4})\b', t_norm)
     if m:
         return re.sub(r'\s+|-', '', m.group(1)).upper()
 
     # 1-3 digit registration fallback
-    m = re.search(r'\b([A-Z]{2}[-\s]?\d{2}[-\s]?[A-Z]{1,3}[-\s]?\d{1,3})\b', text)
+    m = re.search(r'\b([A-Z]{2}[-\s]?\d{2}[-\s]?[A-Z]{1,3}[-\s]?\d{1,3})\b', t_norm)
     if m:
         return re.sub(r'\s+|-', '', m.group(1)).upper()
 
@@ -1199,8 +1277,8 @@ def get_vehicle(text, company, pages=None):
         if not m_t:
             m_t = re.search(r'3\.\s*Vehicle\s+Details:\s*([A-Z0-9\s&\.\-]+?)\s*/\s*([A-Z0-9\s&\.\-]+?)(?:\s*/|\n|$)', text_clean, re.IGNORECASE)
         if m_t:
-            make = m_t.group(1).strip()
-            model = m_t.group(2).strip()
+            make = re.sub(r'\s+', ' ', m_t.group(1)).strip()
+            model = re.sub(r'\s*DATE\s+OF\s+REGISTRATION.*$', '', m_t.group(2), flags=re.I | re.S).strip()
             if model.upper() == 'I20': model = 'I 20'
 
         m_cc = re.search(r'CC\s*/\s*KW\s+(\d{2,4})', text_clean, re.IGNORECASE)
@@ -1214,14 +1292,35 @@ def get_vehicle(text, company, pages=None):
 
     # ── Universal Sompo (Page 2 single-column labels + Table) ──────────────
     if 'universal sompo' in comp_lower:
-        m_us_mk = re.search(r'\bMAKE\s+((?!MODEL\b)[A-Z][A-Z0-9\s&\.\-]+?)(?:\s{2,}|PROPOSAL|\n)', text)
+        m_us_row = re.search(
+            r'\b(MARUTI(?:\s+SUZUKI)?|HYUNDAI|KIA|TATA(?:\s+MOTORS)?|HONDA|TOYOTA|MAHINDRA|EICHER|ASHOK\s+LEYLAND|TVS|BAJAJ|HERO|SUZUKI)\b[^\n]{0,60}',
+            text, re.IGNORECASE
+        )
+        if m_us_row:
+            if make == PENDING:
+                make = m_us_row.group(1).strip().upper()
+            row_tail = m_us_row.group(0)[len(m_us_row.group(1)):].strip()
+            if model == PENDING and row_tail:
+                m_umod = re.match(r'([A-Z0-9][A-Z0-9\s\.\-]{1,28}?)(?:\s{2,}|\s+\d{3,4}\b|\s+(?:20[0-2]\d)\b|\s+(?:PETROL|DIESEL|CNG)\b|$)', row_tail, re.I)
+                if m_umod and not re.search(r'\b(?:party|issuance|third|general|insurance)\b', m_umod.group(1), re.I):
+                    model = m_umod.group(1).strip().upper()
+        m_us_mk = re.search(r'\bMAKE\s+((?!MODEL\b|THIRD\b)[A-Z][A-Z0-9\s&\.\-]+?)(?:\s{2,}|PROPOSAL|\n)', text)
         if not m_us_mk:
             m_us_mk = re.search(r'\bMAKE\s+((?:MARUTI|HYUNDAI|HONDA|TATA|MAHINDRA|ASHOK|EICHER|TVS|BAJAJ|HERO|SUZUKI|KIA|TOYOTA)[A-Z0-9\s&\.\-]{0,35})', text, re.IGNORECASE)
-        m_us_md = re.search(r'\bMODEL\s+((?!FUEL\s+TYPE)[A-Z0-9][A-Z0-9\s&\.\-]+?)(?:\s{2,}|ISSUANCE|\n)', text)
+        m_us_md = re.search(r'\bMODEL\s+((?!FUEL\s+TYPE|PARTY\b|ISSUANCE\b)[A-Z0-9][A-Z0-9\s&\.\-]+?)(?:\s{2,}|ISSUANCE|\n)', text)
         if m_us_mk and make == PENDING:
-            make = re.sub(r'\s+PROPOSAL.*', '', m_us_mk.group(1), flags=re.I).strip()
+            cand_mk = re.sub(r'\s+PROPOSAL.*', '', m_us_mk.group(1), flags=re.I).strip()
+            if cand_mk.upper() not in ('THIRD', 'PARTY'):
+                make = cand_mk
         if m_us_md and model == PENDING:
-            model = re.sub(r'\s+ISSUANCE.*', '', m_us_md.group(1), flags=re.I).strip()
+            cand_md = re.sub(r'\s+ISSUANCE.*', '', m_us_md.group(1), flags=re.I).strip()
+            if not re.search(r'\b(?:party|issuance\s+date)\b', cand_md, re.I):
+                model = cand_md
+        m_us_cc_gvw = re.search(r'CUBIC\s+CAPACITY\s*/\s*GVW(?:\s*/\s*KW)?\s+\d+\s*/\s*(\d{4,6})', text, re.IGNORECASE)
+        if not m_us_cc_gvw:
+            m_us_cc_gvw = re.search(r'OPEN/\w+\s+\d{3,4}/(\d{4,6})', text, re.IGNORECASE)
+        if m_us_cc_gvw and cc == PENDING:
+            cc = m_us_cc_gvw.group(1)
         m_us_cc = re.search(r'CUBIC\s+CAPACITY\s*/\s*GVW\s*/\s*KW\s+([\d]+)', text, re.IGNORECASE)
         if m_us_cc and cc == PENDING:
             cc = m_us_cc.group(1)
@@ -1230,6 +1329,37 @@ def get_vehicle(text, company, pages=None):
             m_us_yr = re.search(r'\b(20\d{2}|19[5-9]\d)/\d{2}-\d{2}-\d{4}\b', text)
         if m_us_yr and mfg == PENDING:
             mfg = m_us_yr.group(1)
+        if fuel == BLANK and re.search(r'\b\d{3,4}\s+20[0-2]\d\s+CNG\b', text, re.I):
+            fuel = 'CNG'
+
+    # ── Magma General ─────────────────────────────────────────────────────
+    if 'magma' in comp_lower:
+        m_mg_mm = re.search(r'([A-Z]+)\s+MOTOR(?:\s+INDIA)?(?:\s+LTD)?\s*/\s*[^/\n]*?\b([A-Z][A-Z0-9\s\-]{2,20}?)(?:\s{2,}|\n|/|$)', text, re.IGNORECASE)
+        if m_mg_mm:
+            if make == PENDING: make = m_mg_mm.group(1).strip().upper()
+            if model == PENDING: model = m_mg_mm.group(2).strip().upper()
+        m_mg_cc = re.search(r'(?:\*?CC/GVW|CUBIC\s+CAPACITY)[^\d\n]{0,15}(\d{3,5})\b', text, re.IGNORECASE)
+        if m_mg_cc and cc == PENDING:
+            cc = m_mg_cc.group(1)
+        m_mg_yr = re.search(r'\b\d{2}/(20[0-2]\d)\b|Vehicle\s+Registration\s+Date\s+\d{2}/\d{2}/(20\d{2})', text, re.IGNORECASE)
+        if m_mg_yr and mfg == PENDING:
+            mfg = m_mg_yr.group(1) or m_mg_yr.group(2)
+        if fuel == BLANK and re.search(r'\b(?:CRDI|TDI|DDI|DIESEL)\b', f"{model} {text[:2500]}", re.IGNORECASE):
+            fuel = 'Diesel'
+
+    # ── Liberty General ───────────────────────────────────────────────────
+    if 'liberty' in comp_lower:
+        l_txt = text.replace('\xad', '-')
+        m_lb_mm = re.search(r'\b(MARUTI(?:\s+SUZUKI)?|HYUNDAI|HONDA|TATA|MAHINDRA|KIA|TOYOTA|TVS|BAJAJ|HERO|SUZUKI|FORD|RENAULT)\s*/\s*([A-Z0-9][A-Z0-9\s\-]{1,25}?)(?:\s{2,}|\n|/|$)', l_txt, re.IGNORECASE)
+        if m_lb_mm:
+            if make == PENDING: make = m_lb_mm.group(1).strip().upper()
+            if model == PENDING: model = m_lb_mm.group(2).strip().upper()
+        m_lb_yr = re.search(r'\b(20[0-2]\d|19[5-9]\d)/\d{2}-\d{2}-\d{4}\b', l_txt)
+        if m_lb_yr and mfg == PENDING:
+            mfg = m_lb_yr.group(1)
+        m_lb_cc = re.search(r'\bCC(?:\s*/\s*KW)?\s*[:\-]?\s*(\d{2,5})\b', l_txt, re.IGNORECASE)
+        if m_lb_cc and cc == PENDING:
+            cc = m_lb_cc.group(1)
 
     # ── SBI General ───────────────────────────────────────────────────────
     if 'sbi' in comp_lower:
@@ -1238,9 +1368,12 @@ def get_vehicle(text, company, pages=None):
             if not any(b in cand_m.lower() for b in ('registration', 'manufacturing', 'gross', 'model')):
                 make = cand_m.upper()
                 break
-        m_sd = re.search(r'^\s*Vehicle\s+Model\s+([A-Za-z0-9][A-Za-z0-9\s&\.\-]+?)\s*$', text, re.MULTILINE | re.IGNORECASE)
+        m_sd = re.search(r'^\s*Vehicle\s+Model\s+([A-Za-z0-9\-\s/]{2,25}?)\s*$', text, re.MULTILINE | re.IGNORECASE)
         if m_sd and model == PENDING:
             model = m_sd.group(1).strip().upper()
+        m_sv = re.search(r'^\s*Vehicle\s+Variant\s+([A-Za-z0-9\-\s/]{2,15}?)\s*$', text, re.MULTILINE | re.IGNORECASE)
+        if m_sv and model != PENDING and m_sv.group(1).strip().upper() not in model:
+            model = f"{model} {m_sv.group(1).strip().upper()}".strip()
         if make == PENDING or model == PENDING:
             m_sbi = re.search(r'Vehicle\s+Make.*?Gross\s+Veh.*?\n\s*([A-Za-z][A-Za-z\s]+?)\s*,\s*([A-Za-z0-9\s&\-\.]+?)\s{2,}[A-Z]{2}\d{2}', text, re.IGNORECASE | re.DOTALL)
             if m_sbi:
@@ -1308,6 +1441,16 @@ def get_vehicle(text, company, pages=None):
 
     # ── Shriram General ───────────────────────────────────────────────────
     if 'shri ram' in comp_lower or 'shriram' in comp_lower:
+        m_sr_cv = re.search(r'\b(TATA\s+MOTORS|SCOOTER\s+INDIA|MAHINDRA|ASHOK\s+LEYLAND|EICHER|PIAGGIO|BAJAJ|ATUL)\s*-\s*([A-Z0-9][A-Z0-9\s\./\-]{2,25}?)(?:\s{2,}|\s+(?:DIESEL|PETROL|CNG)\b|\n|$)', text, re.IGNORECASE)
+        if m_sr_cv:
+            if make == PENDING: make = m_sr_cv.group(1).strip().upper()
+            if model == PENDING: model = re.sub(r'\s+', ' ', m_sr_cv.group(2)).strip().upper()
+        m_sr_gvw = re.search(r'1\s*/\s*0\s*/\s*(\d{3,5})\b', text)
+        if m_sr_gvw and cc == PENDING:
+            cc = m_sr_gvw.group(1)
+        m_sr_yr = re.search(r'(?:DIESEL|PETROL|CNG)\s+(20[0-2]\d)\b', text, re.IGNORECASE)
+        if m_sr_yr and mfg == PENDING:
+            mfg = m_sr_yr.group(1)
         m_sr = re.search(r'([A-Z]+)\s*-\s*([A-Z0-9\s\.]+?)\s+(?:SEDAN|HATCHBACK|SUV|MUV|MPV|VAN|JEEP)?\s*/\s*(PETROL|DIESEL|CNG|LPG|ELECTRIC)\s+(\d{2,5})\s*/\s*\d+\s*/\s*(20\d{2}|19[5-9]\d)', text, re.IGNORECASE)
         if m_sr:
             if make == PENDING: make = m_sr.group(1).strip().upper()
@@ -1511,11 +1654,11 @@ def get_vehicle(text, company, pages=None):
             cc = cc if cc != PENDING else m_table.group(1)
             mfg = mfg if mfg != PENDING else m_table.group(2)
 
-        # ICICI Fuel logic
+        # ICICI Fuel logic (including Bi-fuel Kit CNG)
         if fuel == BLANK or fuel == 'CNG':
             if re.search(r'\b(?:diesel|tdci|crdi|tdi|ddi|ddis|cdi|hdi|jtd)\b', model, re.IGNORECASE) or ' d ' in model.lower() or model.endswith(' D'):
                 fuel = 'Diesel'
-            elif ' cng' in model.lower():
+            elif 'cng' in model.lower() or re.search(r'bi[\-\s]*fuel\s+kit[^\n]{0,40}\bcng\b', text, re.IGNORECASE):
                 fuel = 'CNG'
             elif ' electric' in model.lower() or ' ev' in model.lower():
                 fuel = 'Electric'
@@ -1525,6 +1668,16 @@ def get_vehicle(text, company, pages=None):
     # ── Tata AIG ──────────────────────────────────────────────────────────
     if 'tata' in comp_lower:
         text_clean = text.replace('\ufffe', '')
+        if make == PENDING or model == PENDING:
+            m_tmm_ml = re.search(r'Make\s*/\s*Model\s*/\s*Variant\s+([A-Z][A-Z\s]{1,20}?)\s*\n\s*([A-Z][A-Z0-9\s]{1,20}?)\s*/\s*([A-Z0-9\s]+)', text_clean, re.IGNORECASE)
+            if m_tmm_ml:
+                if make == PENDING:
+                    make = re.sub(r'\s*DATE\s+OF\s+REGISTRATION.*$', '', m_tmm_ml.group(1), flags=re.I | re.S).strip()
+                    p2 = re.sub(r'\s*DATE\s+OF\s+REGISTRATION.*$', '', m_tmm_ml.group(2), flags=re.I | re.S).strip()
+                    if make.upper() == 'HERO' and p2.upper() == 'HONDA':
+                        make = 'HERO HONDA'
+                if model == PENDING:
+                    model = re.sub(r'\s*DATE\s+OF\s+REGISTRATION.*$', '', m_tmm_ml.group(3), flags=re.I | re.S).strip()
         if make == PENDING or model == PENDING:
             m_tmm = re.search(r'Make\s*/\s*Model\s*/\s*Variant\s*:\s*([^/\n]+?)\s*/\s*([^/\n]+?)(?:\s*/|\s{2,}|\n|$)', text_clean, re.IGNORECASE)
             if m_tmm:
@@ -1538,10 +1691,11 @@ def get_vehicle(text, company, pages=None):
             if m_tcc: cc = m_tcc.group(1)
         
         # Make / Model / Variant TVS/JUPITER/CLASSIC BS4 DISC or MAHINDRA/BOLERO/MAXX PUP...
-        m_tata = re.search(r'(?:Make\s*/\s*Model\s*/\s*(?:Variant|Body)|Make/Model/Body type/Segment:)\s*([A-Z0-9\s&\.\-]+?)\s*/\s*([A-Z0-9\s&\.\-]+?)(?:\s*/|\n|\s{3,}|$)', text_clean, re.IGNORECASE)
-        if m_tata:
-            make = m_tata.group(1).strip()
-            model = m_tata.group(2).strip()
+        if make == PENDING or model == PENDING:
+            m_tata = re.search(r'(?:Make\s*/\s*Model\s*/\s*(?:Variant|Body)|Make/Model/Body type/Segment:)\s*([A-Z0-9\s&\.\-]+?)\s*/\s*([A-Z0-9\s&\.\-]+?)(?:\s*/|\n|\s{3,}|$)', text_clean, re.IGNORECASE)
+            if m_tata:
+                if make == PENDING: make = m_tata.group(1).strip()
+                if model == PENDING: model = m_tata.group(2).strip()
 
         # CC / KW 109
         m_cc = re.search(r'CC\s*/\s*KW\s+(\d{2,4})', text_clean, re.IGNORECASE)
@@ -1762,7 +1916,7 @@ def get_vehicle(text, company, pages=None):
         'secure', 'standalone', 'policy', 'package', 'motor', 'branch',
         'imt', 'endorsements', 'cc', 'details', 'your details', 'partner details',
         'fuel value (cng / lpg) idv', 'goods carrying', 'private car', 'two wheeler',
-        'pa', 'na', 'nil',
+        'pa', 'na', 'nil', 'third', 'party', 'issuance date', 'rajasthan', 'patel', 'amt', 'hatch back',
     }
     def _clean_mm(val):
         s = re.sub(r'\s+', ' ', str(val or '')).strip().rstrip('/')
@@ -1879,6 +2033,10 @@ def get_tw_type(text, model, fuel=""):
 
 def get_ncb(text, company="", pages=None):
     comp_low = (company or "").lower()
+    # Explicit "Less: No Claim Bonus (X%)" (Tata AIG etc.)
+    m_ncb_less = re.search(r'Less\s*:\s*No\s+Claim\s+Bonus\s*\(\s*(\d{1,2})\s*%\)', text, re.IGNORECASE)
+    if m_ncb_less:
+        return m_ncb_less.group(1)
     is_commercial_doc = bool(re.search(
         r'\b(goods\s+carrying|passenger\s+carrying|commercial\s+vehicle|misc\s*-?\s*d|\bgcv\b|\bpcv\b)\b',
         text[:4000], re.IGNORECASE
@@ -3768,6 +3926,66 @@ def _load_intermediary_overrides():
     return _INTERMEDIARY_OVERRIDES_CACHE
 
 def get_intermediary(text, company):
+    comp_lower = (company or "").lower()
+
+    def _guard_ag(raw):
+        val = _fix_intermediary(raw)
+        if not val or re.search(r'^(?:intermediary|agent|broker|contact|details|code|number|name|nil|na|none)\b', val, re.I):
+            return BLANK
+        if re.search(r'\b(?:contact\s+number|contact\s+details|agent\s+code|broker\s+code|email|mobile)\b', val, re.I):
+            return BLANK
+        return val
+
+    # Bajaj General SME: "Agency Code & Name: 123456, AGENT NAME"
+    if 'bajaj' in comp_lower:
+        m_bj_ag = re.search(r'Agency\s+Code(?:\s*&\s*Name)?\s*:?\s*\d{5,12}\s*,\s*([A-Za-z][A-Za-z\s\.]{2,50})', text, re.IGNORECASE)
+        if m_bj_ag:
+            cand = _guard_ag(m_bj_ag.group(1))
+            if cand: return cand
+
+    # ICICI Lombard Health / PA / SME
+    if 'icici' in comp_lower:
+        m_ic_ag = (
+            re.search(r'Agency/Broker\s+Name\s+([A-Za-z][A-Za-z\s\.]{2,50})', text, re.IGNORECASE)
+            or re.search(r'Intermediary\s+Code\s+Intermediary\s+Name[^\n]*\n\s*[A-Z0-9]{4,16}\s+([A-Za-z][A-Za-z\s\.]{2,50})', text, re.IGNORECASE)
+            or re.search(r'Agent\s*/\s*Broker\s*/\s*Intermediary\s+Details[^\n]*\n(?:[^\n]*\n){0,3}?\s*([A-Z][A-Z\s]{4,40})', text, re.IGNORECASE)
+        )
+        if m_ic_ag:
+            cand = _guard_ag(m_ic_ag.group(1))
+            if cand: return cand
+
+    # Go Digit Motor & SME: right-column Partner/Policy Details Name
+    if 'digit' in comp_lower:
+        m_gd_ag = (
+            re.search(r'(?:Partner\s+Details|Policy\s+Details)[^\n]*\n(?:[^\n]*\n){0,4}?[^\n]{15,}\bName\s{2,}([A-Z][A-Za-z\s\.]{3,50})', text)
+            or re.search(r'\bName\s{2,}[^\n]{5,45}\s{3,}Name\s{2,}([A-Z][A-Za-z\s\.]{3,50})', text)
+        )
+        if m_gd_ag:
+            cand = _guard_ag(m_gd_ag.group(1))
+            if cand: return cand
+
+    # Oriental, Future Generali, HDFC Health, Tata SME
+    if 'oriental' in comp_lower:
+        m_or_ag = re.search(r'Agent/Broker\s*:\s*[A-Z0-9]{5,18}\s+([A-Za-z][A-Za-z\s\.]{2,50})', text, re.IGNORECASE)
+        if m_or_ag:
+            cand = _guard_ag(m_or_ag.group(1))
+            if cand: return cand
+    if 'future' in comp_lower:
+        m_fg_ag = re.search(r'Intermediary\s+Name(?:\s*/\s*Code)?\s*:\s*([A-Za-z][A-Za-z\s\.]{2,50}?)(?:\s*[-–]\s*[A-Z0-9]|$)', text, re.IGNORECASE | re.MULTILINE)
+        if m_fg_ag:
+            cand = _guard_ag(m_fg_ag.group(1))
+            if cand: return cand
+    if 'hdfc' in comp_lower:
+        m_hd_ag = re.search(r'\bAGENT\s*:\s*([A-Za-z][A-Za-z\s\.]{2,50})', text, re.IGNORECASE)
+        if m_hd_ag:
+            cand = _guard_ag(m_hd_ag.group(1))
+            if cand: return cand
+    if 'tata' in comp_lower:
+        m_ta_ag = re.search(r'Agent/Broker\s+Name\s*[-–:]\s*([A-Za-z][A-Za-z\s\.]{2,50}?)(?:\s*[-–]\s*\d|$)', text, re.IGNORECASE | re.MULTILINE)
+        if m_ta_ag:
+            cand = _guard_ag(m_ta_ag.group(1))
+            if cand: return cand
+
     # Tata AIG table: "Agent/Intermediary Name  Agent/Intermediary Code ...\n  agent name  AGCODE000001  9800000001"
     m = re.search(r'Agent/Intermediary\s+Name.*?\n\s*([A-Za-z][A-Za-z\s\.]{3,50}?)\s{2,}[A-Z0-9]{6,}', text)
     if m:
@@ -3838,10 +4056,10 @@ def get_intermediary(text, company):
     if m:
         return _fix_intermediary(m.group(1))
 
-    # Liberty / Generic: "Agent Name   MR KALPESH M RAJESHBHAI OSWAL" / "Producer Name : AXAYKUMAR GIRISHBHAI PATEL"
+    # Liberty / Generic: "Agent Name   MR SAMPLE AGENT" / "Producer Name : SAMPLE AGENT"
     m = re.search(r'^\s*(?:Agent|Producer|Advisor|Intermediary)\s*(?:/\s*Broker)?\s*Name\s*[:\-]?\s*([A-Za-z][A-Za-z\s\.]{3,55}?)(?:\s{2,}|Agent\s+Code|Producer\s+Code|\n|$)', text, re.IGNORECASE | re.MULTILINE)
     if m:
-        return _fix_intermediary(m.group(1))
+        return _guard_ag(m.group(1))
 
     return BLANK
 
@@ -4182,6 +4400,10 @@ def extract_all(pdf_path):
                 r'(?:Gross\s+Vehicle\s+Weight\s*(?:\(?GVW\)?)?|GVW\s*(?:as\s+per\s+RC)?)\s*[:\-]?\s*(\d{3,6})\b',
                 text, re.IGNORECASE,
             )
+            if not m_gvw:
+                m_gvw = re.search(r'CUBIC\s+CAPACITY\s*/\s*GVW(?:\s*/\s*KW)?\s+\d+\s*/\s*(\d{4,6})', text, re.IGNORECASE)
+            if not m_gvw:
+                m_gvw = re.search(r'OPEN/\w+\s+\d{3,4}/(\d{4,6})', text, re.IGNORECASE)
             if m_gvw and 400 <= int(m_gvw.group(1)) <= 80000:
                 cc = m_gvw.group(1)
 
