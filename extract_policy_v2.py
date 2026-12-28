@@ -341,6 +341,15 @@ def get_name(text, company, pages=None):
 
     # Go Digit specific name patterns
     if 'digit' in (company or '').lower():
+        m_dg_lr = re.search(
+            r'(?:^|\n)\s*(?:\d+\s+)?Name\s*:?\s+([A-Z][A-Z\s\.\&]{3,55}?)(?=\s{2,}(?:Partner\s+)?Name\b|\s+Partner\s+Name|\s+Vehicle\s+Registration|\s+Policy\s+Number|\s+Address|\n|$)',
+            text, re.MULTILINE
+        )
+        if m_dg_lr:
+            cand = _fix_name(m_dg_lr.group(1))
+            if cand != PENDING and cand.lower() not in ('insured details and policy details', 'insured details', 'policy details', 'partner name'):
+                return cand
+
         m = re.search(r'Name\s+([A-Z\s]{4,40})\s+Vehicle\s+Registration\s+No\.', text)
         if m: return _fix_name(m.group(1))
 
@@ -1310,7 +1319,9 @@ def get_vehicle(text, company, pages=None):
 
         # Go Digit Mfg Year
         if mfg == PENDING:
-            m = re.search(r'(?:Year\s+of\s+Regn|Regn/Year\s+of|Regn\./?|Mfg\.?)\s*.*?(20\d{2}|19[5-9]\d)', text, re.IGNORECASE)
+            m = re.search(r'Year\s+of\s+Manufacture\s*[:\-]?\s*(20\d{2}|19[5-9]\d)\b', text, re.IGNORECASE)
+            if not m:
+                m = re.search(r'(?:Year\s+of\s+Regn|Regn/Year\s+of|Regn\./?|Mfg\.?)\s*.*?(20\d{2}|19[5-9]\d)', text, re.IGNORECASE)
             if m:
                 mfg = m.group(1)
 
@@ -2485,7 +2496,7 @@ def get_premiums(text, company, pages=None, col_text=""):
                 r['tp'] = _last_amount_in_row(find_same_row_value_in_column(pages, r'(?:Total\s+)?Liability\s+Premium\b', 250, 595))
 
         if not r['od']:
-            od_m = re.search(r'(?<!Basic\s)Own\s+Damage\s+Premium\s*\(`\)\s*([\d,]+\.\d{2})', text, re.IGNORECASE)
+            od_m = re.search(r'(?<!Basic\s)(?<!Total\s)Own\s+Damage\s+Premium\s*\([`₹Rs\.]*\)\s*([\d,]+\.\d{2})', text, re.IGNORECASE)
             if not od_m: od_m = re.search(r'Total\s+(?:Basic\s+)?Own\s+Damage\s+Premium[^\d\n]{0,20}([\d,]+\.\d{2})', src_col, re.IGNORECASE)
             if not od_m: od_m = re.search(r'Total\s+OD\s+Premium[^\d\n]{0,20}([\d,]+\.\d{2})', src_col, re.IGNORECASE)
             if not od_m: od_m = re.search(r'Total\s+OD\s+Premium[^\d\n]{0,20}([\d,]+\.\d{2})', text, re.IGNORECASE)
