@@ -164,7 +164,8 @@ def extract_text(pdf_path):
                 capture_output=True, text=True, timeout=30
             )
             return result.stdout
-        except Exception:
+        except Exception as exc2:
+            log_error("extract_policy_v2.extract_text", exc2, detail=os.path.basename(str(pdf_path)))
             return ""
 
 # ─── Company ──────────────────────────────────────────────────────────────────
@@ -1953,7 +1954,7 @@ def get_idv(text, company):
             for n in nums:
                 try:
                     float_nums.append((n, float(n.replace(',', ''))))
-                except:
+                except (ValueError, TypeError):
                     pass
             # Filter out standard 15L/10L PA values only when higher/separate IDV candidates exist
             idv_candidates = [(n, v) for n, v in float_nums if 1000 < v < 50000000]
@@ -2091,7 +2092,7 @@ def get_idv(text, company):
             iv = int(v)
             if 1000 < iv < 50000000:
                 return v
-        except:
+        except (ValueError, TypeError):
             return v
 
     # Liability-only: IDV = 0
@@ -2198,7 +2199,7 @@ def get_sum_insured(text):
             try:
                 if int(v) > 1000:
                     return v
-            except:
+            except (ValueError, TypeError):
                 return v
     return PENDING
 

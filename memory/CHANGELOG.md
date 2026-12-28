@@ -2,6 +2,10 @@
 
 *(Keep only the latest 10 entries; newest at top.)*
 
+## 2026-12-28 (2) — Phase 2: Error-Logging Labels & Bare-Except Cleanup
+- **Fixed Log Labels (`core/session_manager.py`):** Replaced 5 copy-pasted `"session_manager._restore_from_sqlite"` strings with accurate labels matching each enclosing method (`_persist_session_log.json`, `_persist_session_log.sqlite`, `_log_correction`, `clear_session`, `_generate_report_pdf`).
+- **Extractor Safety (`extract_policy_v2.py`):** Wired `log_error("extract_policy_v2.extract_text", exc2, detail=...)` when the fallback `pdftotext` call fails, and replaced all 3 bare `except:` blocks with `except (ValueError, TypeError):`.
+
 ## 2026-12-28 — Phase 1: Privacy & PII Hygiene
 - **Externalized Overrides (`extract_policy_v2.py`, gitignored `data/intermediary_overrides.json`):** Added cached `_load_intermediary_overrides()` helper and moved live Go Digit (`1200098`) and Bajaj (`10103460`) partner override rules out of tracked code into gitignored `data/intermediary_overrides.json` (100% identical local extraction).
 - **Scrubbed Hardcoded PII (`extract_policy_v2.py`, `test_system.py`, `test_accuracy.py`, `memory/STATE.md`, `memory/CHANGELOG.md`):** Replaced literal personal names/phones/emails/policy IDs in comments, tests, and memory logs with anonymized examples and dynamic `core.agent_db.agent_db.get_agent("TPA0134")` assertions.

@@ -279,7 +279,7 @@ class SessionManager:
         except Exception as exc:
             try:
                 from core.error_logger import log_error
-                log_error("session_manager._restore_from_sqlite", exc)
+                log_error("session_manager._persist_session_log.json", exc)
             except Exception:
                 pass
         try:
@@ -294,7 +294,7 @@ class SessionManager:
         except Exception as exc:
             try:
                 from core.error_logger import log_error
-                log_error("session_manager._restore_from_sqlite", exc)
+                log_error("session_manager._persist_session_log.sqlite", exc)
             except Exception:
                 pass
 
@@ -598,7 +598,7 @@ class SessionManager:
         except Exception as exc:
             try:
                 from core.error_logger import log_error
-                log_error("session_manager._restore_from_sqlite", exc)
+                log_error("session_manager._log_correction", exc)
             except Exception:
                 pass
 
@@ -925,7 +925,7 @@ class SessionManager:
         except Exception as exc:
             try:
                 from core.error_logger import log_error
-                log_error("session_manager._restore_from_sqlite", exc)
+                log_error("session_manager.clear_session", exc)
             except Exception:
                 pass
         return True
@@ -1184,7 +1184,7 @@ class SessionManager:
         except Exception as exc:
             try:
                 from core.error_logger import log_error
-                log_error("session_manager._restore_from_sqlite", exc)
+                log_error("session_manager._generate_report_pdf", exc)
             except Exception:
                 pass
 
