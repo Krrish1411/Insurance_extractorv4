@@ -950,15 +950,15 @@ def get_expiry(text, company, start_date=None, pages=None):
 
     # Cholamandalam: "to midnight on ... \n 20/12/2027" (prefer latest valid future date over issue date)
     if 'cholamandalam' in (company or '').lower():
-        ch_dates = [d for hit in re.findall(r'\b(\d{2}/\d{2}/\d{4})\b', clean[:3500]) if (d := _valid_exp(hit))]
-        m_ch = re.search(r'to\s+midnight\s+on[^\n]*\n\s*(\d{2}/\d{2}/\d{4})', clean, re.IGNORECASE | re.DOTALL)
+        ch_dates = [d for hit in re.findall(r'\b(\d{2}[/-]\d{2}[/-]\d{4})\b', clean[:3500]) if (d := _valid_exp(hit))]
+        m_ch = re.search(r'to\s+midnight\s+on[^\n]*[\r\n]+\s*(\d{2}[/-]\d{2}[/-]\d{4})', clean, re.IGNORECASE | re.DOTALL)
         if m_ch:
             d = _valid_exp(m_ch.group(1))
             if d and (not ch_dates or _parse_dmy_dt(d) >= max(_parse_dmy_dt(x) for x in ch_dates)):
                 return d
         if ch_dates:
             return max(ch_dates, key=_parse_dmy_dt)
-        m_ch2 = re.search(r'Period\s+of\s+Insurance[^\n]{0,80}?to\s+(?:Midnight\s+of\s+)?(\d{2}/\d{2}/\d{4})', clean, re.IGNORECASE)
+        m_ch2 = re.search(r'Period\s+of\s+Insurance[^\n]{0,80}?to\s+(?:Midnight\s+of\s+)?(\d{2}[/-]\d{2}[/-]\d{4})', clean, re.IGNORECASE)
         if m_ch2:
             d = _valid_exp(m_ch2.group(1))
             if d: return d
@@ -974,6 +974,16 @@ def get_expiry(text, company, start_date=None, pages=None):
     if 'icici' in (company or '').lower():
         for m_ih in re.finditer(r'Policy\s+End\s+Date\s*(?:&\s*Time)?[^\n]{0,120}?([A-Za-z]{3,9}\s+\d{1,2},?\s*\d{4}|\d{2}[-/][A-Za-z]{3}[-/]\d{4}|\d{2}/\d{2}/\d{4})', clean, re.IGNORECASE):
             d = _valid_exp(m_ih.group(1))
+            if d: return d
+
+    # Go Digit SA OD: prefer 1-yr Own Damage Cover expiry over 3-yr/5-yr TP expiry
+    if 'digit' in (company or '').lower() and re.search(r'stand[\-\s]*alone\s+own\s+damage|own\s+damage\s+cover|\bsa\s*od\b', clean, re.IGNORECASE):
+        m_gd_saod = re.search(
+            r'Period\s+of\s+Policy\s+for\s+Own\s+Damage\s+Cover[\s\S]{0,180}?To[\s\S]{0,60}?(\d{1,2}[-/][A-Za-z0-9]{2,3}[-/]\d{4})',
+            clean, re.IGNORECASE
+        )
+        if m_gd_saod:
+            d = _valid_exp(m_gd_saod.group(1))
             if d: return d
 
     # Go Digit Snapshot: "30-Dec-2026 -\n... 29-Dec-2027"
@@ -1094,6 +1104,14 @@ def get_expiry(text, company, start_date=None, pages=None):
     ):
         d = _valid_exp(m.group(2))
         if d: return d
+
+    # Marine Cargo default expiry rule: start_date + 1 year - 1 day (with Feb-29 leap guard)
+    if re.search(r'\bmarine\b', text[:3000], re.IGNORECASE) and s_dt:
+        try:
+            exp_dt = s_dt.replace(year=s_dt.year + 1) - timedelta(days=1)
+        except ValueError:
+            exp_dt = s_dt.replace(year=s_dt.year + 1, day=28) - timedelta(days=1)
+        return exp_dt.strftime("%d/%m/%Y")
 
     return PENDING
 
@@ -1422,6 +1440,11 @@ def get_vehicle(text, company, pages=None):
                 m_ryr = re.search(r'\b(20[0-2]\d)\b', row_no_reg)
                 if m_ryr:
                     mfg = m_ryr.group(1)
+            if fuel == BLANK:
+                m_rfuel = re.search(r'\b(?:20\d{2}|19\d{2})\s+(PETROL|DIESEL|CNG|LPG|ELECTRIC|HYBRID)\b', row_no_reg, re.IGNORECASE)
+                if m_rfuel:
+                    _rf = m_rfuel.group(1).upper()
+                    fuel = _rf if _rf in ('CNG', 'LPG') else _rf.capitalize()
         def _us_is_financier(val):
             return bool(re.search(r'\b(?:bajaj\s+finance|finance\s+ltd|bank|capital|finserv|hypothecat)\b', str(val or ''), re.I))
         m_us_mk = re.search(r'\bMAKE\s+((?!MODEL\b|THIRD\b)[A-Z][A-Z0-9\s&\.\-]+?)(?:\s{2,}|PROPOSAL|\n)', text)
@@ -2102,8 +2125,11 @@ def get_vehicle(text, company, pages=None):
             r'addition\s+of\s+CNG/PNG\s+kit|CNG/PNG\s+kit|CNG\s*/\s*LPG\s+(?:Unit|Kit)',
             '', text, flags=re.IGNORECASE,
         )
-        # Avoid matching 'CNG' if it's part of an address like 'CNG PUMP'
-        m = re.search(r'\b(Petrol|Diesel|CNG(?!\s*(?:pump|station))|Electric|LPG|Hybrid)\b', text_no_cng_note, re.IGNORECASE)
+        # Avoid matching 'CNG' in addresses, 'petrol pump' in RSA boilerplate, or 'Electrical/Elec-' headers
+        m = re.search(
+            r'\b(Petrol(?!\s*pump)|Diesel|CNG(?!\s*(?:pump|station))|Electric\b(?!\s*(?:al|\/|-|\s+accessories))|LPG|Hybrid)\b',
+            text_no_cng_note, re.IGNORECASE
+        )
         if m:
             fuel = m.group(1).capitalize()
             if fuel.upper() == 'CNG': fuel = 'CNG'
@@ -2314,7 +2340,11 @@ def get_ncb(text, company="", pages=None):
     m = re.search(r'Less\s*:?\s*No\s*Claim\s*Bonus\s*\(\s*(\d{1,2})\s*%\s*\)', text, re.IGNORECASE)
     if m: return m.group(1)
 
-    # Chola: "Bonus Discount (20%)" | Reliance: "Deduct 20 % for NCB" | Shriram: "NCB Discount (%) 20"
+    # Chola: "Bonus Discount (50%)" / "(25%)" (including CV schedules) | Reliance | Shriram
+    if 'chola' in comp_low:
+        m_ch_ncb = re.search(r'Bonus\s+Discount\s*\(\s*(\d{1,2})\s*%?\s*\)', text, re.IGNORECASE)
+        if m_ch_ncb:
+            return m_ch_ncb.group(1)
     if not is_commercial_doc:
         m = re.search(r'Bonus\s+Discount\s*\(\s*(\d{1,2})\s*%\s*\)', text, re.IGNORECASE)
         if m: return m.group(1)
@@ -2327,6 +2357,17 @@ def get_ncb(text, company="", pages=None):
     m = re.search(r'No\s+Claim\s+Bonus\s+Percent\s+(\d{1,2})\s*%', text, re.IGNORECASE)
     if m: return m.group(1)
 
+    # Universal Sompo: check current-year OD schedule NCB first (ignore Previous Policy NCB lines!)
+    if 'universal' in comp_low or 'sompo' in comp_low:
+        us_cur_lines = "\n".join(
+            ln for ln in schedule_text.splitlines()
+            if not re.search(r'previous\s+policy|expiring\s+ncb|previous\s+year|preceding', ln, re.IGNORECASE)
+        )
+        m_us_cur = re.search(r'No\s*Claim\s*Bonus\s*(?:\(?\s*%?\s*\)?)\s*[:\-]?\s*(\d{1,2})\s*%', us_cur_lines, re.IGNORECASE)
+        if not m_us_cur:
+            m_us_cur = re.search(r'\bNCB\s*(?:\(?\s*%?\s*\)?)\s*[:\-]?\s*(\d{1,2})\s*%', us_cur_lines, re.IGNORECASE)
+        if m_us_cur:
+            return m_us_cur.group(1)
     # Universal Sompo: "NCB % (IN" header with "EXPIRING NCB 20"
     if re.search(r'NCB\s*%\s*\(IN\b', text, re.IGNORECASE):
         m_us_ncb = re.search(r'EXPIRING\s+NCB\s+(\d{1,2})\b', text, re.IGNORECASE)
