@@ -2855,6 +2855,17 @@
           benchmarkProgress.skipped++;
           benchmarkProgress.done++;
           benchmarkProgress.lastNote = `Skipped ${uid}: row/DOWNLOAD icon not found.`;
+          if (isAudit) {
+            safeSendMessage({
+              type: "AI_AUDIT_LOG_SKIP",
+              run_id: targetRunId,
+              unique_id: uid,
+              reason: "ROW_OR_DOWNLOAD_ICON_NOT_FOUND",
+              client_name: item.client_name || "",
+              policy_no: item.policy_no || "",
+              ins_com: item.ins_com || ""
+            });
+          }
           runState.index = idx + 1;
           runState.phase = "SEARCH";
           runState.dateClearedOnce = false;
@@ -2878,7 +2889,17 @@
               benchmarkProgress.lastNote = `✅ Saved UID ${uid} to audit_vault/${targetRunId}/${uid}/`;
             } else {
               benchmarkProgress.skipped++;
-              benchmarkProgress.lastNote = `⚠️ ${uid}: ${ingestRes?.error || "Download failed"}`;
+              const skipReason = ingestRes?.error || "Download failed";
+              benchmarkProgress.lastNote = `⚠️ ${uid}: ${skipReason}`;
+              safeSendMessage({
+                type: "AI_AUDIT_LOG_SKIP",
+                run_id: targetRunId,
+                unique_id: uid,
+                reason: skipReason,
+                client_name: item.client_name || "",
+                policy_no: item.policy_no || "",
+                ins_com: item.ins_com || ""
+              });
             }
           } else if (ingestRes?.ok && ingestRes.data?.result) {
             const r = ingestRes.data.result;
@@ -2943,7 +2964,17 @@
             benchmarkProgress.lastNote = `✅ Saved UID ${uid} to audit_vault/${targetRunId}/${uid}/`;
           } else {
             benchmarkProgress.skipped++;
-            benchmarkProgress.lastNote = `⚠️ ${uid}: ${ingestRes?.error || "Download failed"}`;
+            const skipReason = ingestRes?.error || "Download failed";
+            benchmarkProgress.lastNote = `⚠️ ${uid}: ${skipReason}`;
+            safeSendMessage({
+              type: "AI_AUDIT_LOG_SKIP",
+              run_id: targetRunId,
+              unique_id: uid,
+              reason: skipReason,
+              client_name: item.client_name || "",
+              policy_no: item.policy_no || "",
+              ins_com: item.ins_com || ""
+            });
           }
         } else if (ingestRes?.ok && ingestRes.data?.result) {
           const r = ingestRes.data.result;

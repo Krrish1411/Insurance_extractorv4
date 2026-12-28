@@ -603,6 +603,19 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         return;
       }
 
+      if (msg.type === "AI_AUDIT_LOG_SKIP") {
+        const data = await apiRequest("/api/ai-audit/log-skip", "POST", {
+          run_id: msg.run_id || "",
+          unique_id: msg.unique_id || "",
+          reason: msg.reason || "UNKNOWN",
+          client_name: msg.client_name || "",
+          policy_no: msg.policy_no || "",
+          ins_com: msg.ins_com || ""
+        });
+        sendResponse({ ok: true, data });
+        return;
+      }
+
       if (msg.type === "FETCH_CASE_ATTACHMENTS") {
         const fid = encodeURIComponent(msg.file_id || "");
         const sid = encodeURIComponent(msg.session_id || "");

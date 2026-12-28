@@ -2,6 +2,10 @@
 
 *(Keep only the latest 10 entries; newest at top.)*
 
+## 2026-12-28 (8) — Hotfix: Exact Skip Tracker & Missing-Row Report (`/audit`)
+- **Backend Skip Report (`core/ai_audit_engine.py`, `routes/ai_audit_routes.py`):** Tracked `BLANK_UNIQUE_ID`, `NON_NUMERIC_UNIQUE_ID`, and `DUPLICATE_UNIQUE_ID` rows in `_load_excel_rows_minimal(..., return_skipped=True)` plus `out_of_range_count`, persisted `skipped_report.json`, added `record_download_skip()` + `POST /api/ai-audit/log-skip`, auto-cleared UIDs on successful retry in `register_audit_pdf()`, and exposed `skipped_report` in `get_run_status()`.
+- **Extension & Dashboard (`extension/background.js`, `extension/mineinsu_content.js`, `templates/audit.html`, `static/js/audit_dashboard.js`):** Logged all 3 MineInsu audit skip paths via `AI_AUDIT_LOG_SKIP`, and added a collapsible XSS-safe Skipped / Missing Rows table with 1-click **Copy Skipped Download UIDs (for Retry)**.
+
 ## 2026-12-28 (7) — Hotfix: Cheque Amount Fallback & TP Conversion NCB Blank
 - **Cheque Amount Excel Sync (`core/mis_builder.py`, `core/session_manager.py`, `static/js/card_renderer.js`, `static/js/workstation.js`):** Defaulted blank `chq_amount` to `total_pre` for `CHEQUE` rows (both backend Col Z and local preview), and called `syncFieldBackend(fileId, 'chq_amount', ...)` when switching `payment_mode` to `CHEQUE`.
 - **TP NCB Blank (`core/mis_builder.py`, `core/session_manager.py`, `static/js/workstation.js`):** Cleared `ncb` and skipped `ncb_hint` backfill whenever `sub_product` is TP (`sa tp`, `liability`, `tp only`, or `\btp\b`), while keeping Motor/Commercial Package `NCB = "0"` intact.
@@ -44,6 +48,3 @@
 - **3-Way Day-End Verifier UI (`core/day_end_verifier.py`, `routes/excel_routes.py`, `templates/index.html`, `static/js/modals.js`, `extension/gmail/audit.js`):** Added 2-row banner skipping in `parse_html_xls()`, Unique ID-first join (excluding `Policy Type` from Policy No), Total/Net/OD/TP/Expiry Date diffs, `POST /api/day-end-verify` & `/api/day-end/gmail-audit`, Workstation modal, and Gmail `"Send Missing UIDs to Workstation"` button.
 - **Dec 15+ Benchmark Runner (`core/benchmark_engine.py`, `routes/benchmark_routes.py`, `extension/mineinsu_content.js`):** Added `load_dec15_benchmark_queue()`, `find_ground_truth_by_uid()`, `mode="dec15_plus"`, and the `Phase 4: Dec 15+ New IRDAI Format (140 Rows)` dropdown option.
 - **Verification:** `ALL_SYNTAX_OK`, `SURGICAL_UNIT_CHECKS_ALL_PASS`, `test_system.py` (11/11 PASS), `test_accuracy.py` (12/12 PASS), **`CACHED_PDFS_CHECKED=122 | DIFF_COUNT=0` (`ZERO_DIFF_GATE_PASSED`)**.
-
-## 2026-12-19 (6) — Fix `msg with ID` & Accepted `CO` in Batch + Multi-Entry Replies
-- **Batch IDs Reply Fix (`extension/gmail_content.js`):** Ensured `startBatchSendUniqueIds()` appends `uid_extra_msg` and accepted `CO = <actual>` for both single and grouped multi-entry (`N ENTRY` Travel) threads, matching single `Insert Unique ID`.

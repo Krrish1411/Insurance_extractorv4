@@ -6,6 +6,7 @@
   let currentStatus = null;
   let activeFilter = "ACTION_NEEDED";
   let searchQuery = "";
+  let skippedExpanded = false;
 
   const BUCKET_META = {
     ALL_CLEAN: { label: "🟢 All Clean", cls: "b-ok" },
@@ -223,6 +224,53 @@
     });
   }
 
+  function renderSkippedPanel() {
+    const rep = currentStatus?.skipped_report || { excel_skipped: [], download_skipped: [], total_skipped: 0 };
+    const exList = Array.isArray(rep.excel_skipped) ? rep.excel_skipped : [];
+    const dlList = Array.isArray(rep.download_skipped) ? rep.download_skipped : [];
+    const total = exList.length + dlList.length;
+
+    const lbl = document.getElementById("skipped-summary-label");
+    if (lbl) lbl.textContent = `⚠️ Skipped / Missing Rows: ${total} (Excel: ${exList.length} · MineInsu Download: ${dlList.length})`;
+    const chev = document.getElementById("skipped-chevron");
+    if (chev) chev.textContent = skippedExpanded ? "▾" : "▸";
+    const body = document.getElementById("skipped-panel-body");
+    if (body) body.style.display = skippedExpanded ? "block" : "none";
+    const copyBtn = document.getElementById("btn-copy-skipped-uids");
+    if (copyBtn) {
+      copyBtn.disabled = dlList.length === 0;
+      copyBtn.textContent = dlList.length > 0
+        ? `📋 Copy Skipped Download UIDs (${dlList.length})`
+        : "📋 Copy Skipped Download UIDs (for Retry)";
+    }
+
+    const tbody = document.getElementById("skipped-tbody");
+    if (!tbody) return;
+    if (total === 0) {
+      tbody.innerHTML = `<tr><td colspan="6" class="empty" style="padding:14px;">No skipped or missing rows recorded for this run.</td></tr>`;
+      return;
+    }
+    const exRows = exList.map((r) => `
+      <tr>
+        <td><span class="badge b-warn">Excel</span></td>
+        <td>Row ${escHtml(r.row_num ?? "-")}${r.raw_uid ? ` · <code>${escHtml(r.raw_uid)}</code>` : ""}</td>
+        <td>${escHtml(r.client_name || "-")}</td>
+        <td><code>${escHtml(r.policy_no || "-")}</code></td>
+        <td>${escHtml(r.ins_com || "-")}</td>
+        <td><code>${escHtml(r.reason || "UNKNOWN")}</code></td>
+      </tr>`);
+    const dlRows = dlList.map((r) => `
+      <tr>
+        <td><span class="badge b-purple">MineInsu</span></td>
+        <td><code>${escHtml(r.uid || "-")}</code></td>
+        <td>${escHtml(r.client_name || "-")}</td>
+        <td><code>${escHtml(r.policy_no || "-")}</code></td>
+        <td>${escHtml(r.ins_com || "-")}</td>
+        <td><code>${escHtml(r.reason || "UNKNOWN")}</code></td>
+      </tr>`);
+    tbody.innerHTML = exRows.concat(dlRows).join("");
+  }
+
   function renderStatus() {
     const st = currentStatus || {};
     document.getElementById("metric-pdfs").textContent = `${st.pdfs_ready || 0} / ${st.total_selected || 0} PDFs Ready`;
@@ -242,6 +290,7 @@
       defTxt.textContent = `${defCnt} tricky extractor bug(s) were deferred during inline batch reviews.`;
       defBtn.textContent = `🔧 Export Deferred Extractor Bugs (${defCnt})`;
     }
+    renderSkippedPanel();
     renderBatchStrip();
     renderFilterChips();
     renderRowsTable();
@@ -296,6 +345,21 @@
     });
     document.getElementById("btn-reload-runs")?.addEventListener("click", () => loadRuns(currentRunId));
     document.getElementById("run-select")?.addEventListener("change", (e) => loadRunStatus(e.target.value));
+    document.getElementById("btn-toggle-skipped")?.addEventListener("click", () => {
+      skippedExpanded = !skippedExpanded;
+      renderSkippedPanel();
+    });
+    document.getElementById("btn-copy-skipped-uids")?.addEventListener("click", async () => {
+      const dlList = currentStatus?.skipped_report?.download_skipped || [];
+      const csv = dlList.map((r) => String(r.uid || "").trim()).filter(Boolean).join(",");
+      if (!csv) return;
+      try {
+        await copyText(csv);
+        showBanner(`Copied ${dlList.length} skipped download UID(s) — paste into MineInsu 'Optional UIDs' to retry!`);
+      } catch (err) {
+        showBanner(`Could not copy UIDs: ${err.message}`, true);
+      }
+    });
     document.getElementById("btn-refresh-results")?.addEventListener("click", async () => {
       await loadRunStatus(currentRunId);
       showBanner("Results refreshed.");

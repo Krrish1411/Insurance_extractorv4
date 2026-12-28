@@ -75,6 +75,39 @@ def _config_path(run_id):
     return os.path.join(_run_dir(run_id), "config.json")
 
 
+def _skipped_report_path(run_id):
+    return os.path.join(_run_dir(run_id), "skipped_report.json")
+
+
+def _load_skipped_report(run_id):
+    data = _load_json(_skipped_report_path(run_id), {})
+    ex = data.get("excel_skipped") if isinstance(data.get("excel_skipped"), list) else []
+    dl = data.get("download_skipped") if isinstance(data.get("download_skipped"), list) else []
+    return {"excel_skipped": ex, "download_skipped": dl}
+
+
+def record_download_skip(run_id, uid, reason, client_name="", policy_no="", ins_com=""):
+    """Upsert a MineInsu download skip entry (deduplicated by uid) into skipped_report.json."""
+    rid = sanitize_run_id(run_id)
+    clean_uid = sanitize_uid(uid)
+    if not clean_uid:
+        return None
+    rep = _load_skipped_report(rid)
+    entry = {
+        "uid": clean_uid,
+        "reason": str(reason or "UNKNOWN").strip() or "UNKNOWN",
+        "client_name": str(client_name or "").strip(),
+        "policy_no": str(policy_no or "").strip(),
+        "ins_com": str(ins_com or "").strip(),
+        "ts": datetime.now().isoformat(),
+    }
+    dl = [d for d in rep["download_skipped"] if str(d.get("uid") or "") != clean_uid]
+    dl.append(entry)
+    rep["download_skipped"] = dl
+    _save_json_atomic(_skipped_report_path(rid), rep)
+    return entry
+
+
 def _load_json(path, default):
     if not os.path.isfile(path):
         return default
@@ -138,25 +171,68 @@ def _parse_uid_list(uid_list):
     return out or None
 
 
-def _load_excel_rows_minimal(excel_path=None):
+def _load_excel_rows_minimal(excel_path=None, return_skipped=False):
     path = excel_path or resolve_default_excel_path()
     if not path or not os.path.isfile(path):
-        return []
+        return ([], []) if return_skipped else []
     wb = openpyxl.load_workbook(path, data_only=True, read_only=True)
     try:
         sname = "MIS" if "MIS" in wb.sheetnames else wb.sheetnames[0]
         ws = wb[sname]
         rows = []
+        excel_skipped = []
+        seen_uids = set()
         for row_idx, raw in enumerate(ws.iter_rows(min_row=2, values_only=True), start=2):
-            if not raw or len(raw) < 2:
-                continue
-            uid = _to_num_str(raw[1])
-            if not uid.isdigit():
+            if not raw:
                 continue
             def _s(idx):
                 return str(raw[idx] or "").strip() if len(raw) > idx and raw[idx] is not None else ""
             def _n(idx):
                 return _to_num_str(raw[idx]) if len(raw) > idx else ""
+            raw_uid_cell = raw[1] if len(raw) > 1 else None
+            raw_uid_str = str(raw_uid_cell).strip() if raw_uid_cell not in (None, "") else ""
+            has_content = any([
+                raw_uid_str,
+                _s(7),   # Client Name
+                _s(8),   # Insurer
+                _s(36),  # Policy No
+                _n(27),  # Total Premium
+                _n(28),  # Net Premium
+            ])
+            if not has_content:
+                continue
+            if not raw_uid_str:
+                excel_skipped.append({
+                    "row_num": row_idx,
+                    "raw_uid": "",
+                    "client_name": _s(7),
+                    "policy_no": _s(36),
+                    "ins_com": _s(8),
+                    "reason": "BLANK_UNIQUE_ID",
+                })
+                continue
+            uid = _to_num_str(raw_uid_cell)
+            if not uid.isdigit():
+                excel_skipped.append({
+                    "row_num": row_idx,
+                    "raw_uid": raw_uid_str,
+                    "client_name": _s(7),
+                    "policy_no": _s(36),
+                    "ins_com": _s(8),
+                    "reason": "NON_NUMERIC_UNIQUE_ID",
+                })
+                continue
+            if uid in seen_uids:
+                excel_skipped.append({
+                    "row_num": row_idx,
+                    "raw_uid": uid,
+                    "client_name": _s(7),
+                    "policy_no": _s(36),
+                    "ins_com": _s(8),
+                    "reason": "DUPLICATE_UNIQUE_ID",
+                })
+                continue
+            seen_uids.add(uid)
             rows.append({
                 "row_num": row_idx,
                 "unique_id": uid,
@@ -187,7 +263,7 @@ def _load_excel_rows_minimal(excel_path=None):
                 "policy_no": _s(36),
                 "intermediary": _s(37),
             })
-        return rows
+        return (rows, excel_skipped) if return_skipped else rows
     finally:
         wb.close()
 
@@ -216,15 +292,23 @@ def build_audit_queue(
     explicit_set = set(explicit_uids) if explicit_uids else None
     min_i, max_i = _parse_opt_int(min_uid), _parse_opt_int(max_uid)
 
+    all_rows, excel_skipped = _load_excel_rows_minimal(excel_path, return_skipped=True)
     selected = []
-    for row in _load_excel_rows_minimal(excel_path):
+    out_of_range_count = 0
+    for row in all_rows:
         uid, uid_i = row["unique_id"], row["uid_int"]
         if explicit_set is not None:
             if uid not in explicit_set:
+                out_of_range_count += 1
                 continue
         elif (min_i is not None and uid_i < min_i) or (max_i is not None and uid_i > max_i):
+            out_of_range_count += 1
             continue
         selected.append(row)
+
+    rep = _load_skipped_report(rid)
+    rep["excel_skipped"] = excel_skipped
+    _save_json_atomic(_skipped_report_path(rid), rep)
 
     selected.sort(key=lambda r: r["uid_int"])
     already_have_pdf = 0
@@ -244,6 +328,9 @@ def build_audit_queue(
     return {
         "run_id": rid,
         "total_selected": total_selected,
+        "total_excel_non_empty_rows": len(all_rows) + len(excel_skipped),
+        "excel_skipped_count": len(excel_skipped),
+        "out_of_range_count": out_of_range_count,
         "already_have_pdf": already_have_pdf,
         "remaining_queue": remaining_queue,
         "batch_size": bsize,
@@ -295,6 +382,12 @@ def register_audit_pdf(run_id, uid, file_path):
         "downloaded_at": now_iso,
     }
     _save_json_atomic(_manifest_path(rid), manifest)
+    # Auto-clear UID from download_skipped on successful retry
+    rep = _load_skipped_report(rid)
+    new_dl = [d for d in rep["download_skipped"] if str(d.get("uid") or "") != clean_uid]
+    if len(new_dl) != len(rep["download_skipped"]):
+        rep["download_skipped"] = new_dl
+        _save_json_atomic(_skipped_report_path(rid), rep)
     return {
         "run_id": rid,
         "uid": clean_uid,
@@ -629,6 +722,7 @@ def get_run_status(run_id):
             "fault_counts": fault_counts,
         })
 
+    rep = _load_skipped_report(rid)
     return {
         "run_id": rid,
         "exists": os.path.isdir(rdir),
@@ -641,6 +735,11 @@ def get_run_status(run_id):
         "batches": batches,
         "merged_rows": merged_rows,
         "fault_summary": fault_summary,
+        "skipped_report": {
+            "excel_skipped": rep["excel_skipped"],
+            "download_skipped": rep["download_skipped"],
+            "total_skipped": len(rep["excel_skipped"]) + len(rep["download_skipped"]),
+        },
     }
 
 

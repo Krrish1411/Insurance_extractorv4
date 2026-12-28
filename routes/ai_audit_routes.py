@@ -183,6 +183,28 @@ def api_ai_audit_queue():
         return jsonify({"ok": False, "error": str(exc)}), 500
 
 
+@ai_audit_bp.route("/api/ai-audit/log-skip", methods=["POST"])
+def api_ai_audit_log_skip():
+    try:
+        data = request.get_json(silent=True) or {}
+        run_id = audit_eng.sanitize_run_id(data.get("run_id"))
+        uid = str(data.get("unique_id") or "").strip()
+        if not uid:
+            return jsonify({"ok": False, "error": "unique_id is required"}), 400
+        entry = audit_eng.record_download_skip(
+            run_id,
+            uid,
+            reason=data.get("reason") or "UNKNOWN",
+            client_name=data.get("client_name") or "",
+            policy_no=data.get("policy_no") or "",
+            ins_com=data.get("ins_com") or "",
+        )
+        return jsonify({"ok": True, "entry": entry})
+    except Exception as exc:
+        traceback.print_exc()
+        return jsonify({"ok": False, "error": str(exc)}), 500
+
+
 @ai_audit_bp.route("/api/ai-audit/ingest", methods=["POST"])
 def api_ai_audit_ingest():
     try:
