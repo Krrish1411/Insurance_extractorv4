@@ -42,31 +42,87 @@
       .trim();
   }
 
-  function extractUniqueIdFromMessageText(rawText, customRe = null) {
+  const NON_UID_KEYS_RE = /^(?:co|comm|comm\s*pre|rs|inr|idv|ncb|dis|discount|od|tp|net|total|gross|prem|premium|amt|amount|gst|cc|age|sum|si|sum\s*insured|policy|pol|policy\s*no|chq|cheque|utr|ref|mob|mobile|phone|ph|tel|pin|year|mfg|gv|gvw|pcv|gcv|quote|rate)$/i;
+
+  function getExpectedEntryCount(subject) {
+    const m = String(subject || "").match(/(\d{1,2})\s*(?:ENTR(?:Y|IES)|POLIC(?:Y|IES)|MEMBERS?)\b/i);
+    if (!m) return 1;
+    const n = parseInt(m[1], 10);
+    return (n >= 2 && n <= 50) ? n : 1;
+  }
+
+  function isTravelOrMultiEntrySubject(subject) {
+    return getExpectedEntryCount(subject) >= 2 || /\b(?:TRAVEL|TARVEL|TRAVL|TRVEL)\b/i.test(String(subject || ""));
+  }
+
+  function extractUniqueIdsFromMessageText(rawText, customRe = null) {
     const text = stripQuotedAttribution(rawText);
-    if (!text) return "";
+    if (!text) return [];
+    const uidSet = new Set();
+    const addUid = (val) => {
+      const clean = String(val || "").trim();
+      if (!clean || /^(not|nil|na|none|pending)$/i.test(clean)) return;
+      const digits = clean.replace(/\D+/g, "");
+      if (digits.length >= 4 && digits.length <= 12) uidSet.add(digits);
+      else if (/^[A-Z0-9]{4,14}$/i.test(clean)) uidSet.add(clean);
+    };
+
     if (customRe) {
-      const cm = text.match(customRe);
-      if (cm) return (cm[1] || cm[0] || "").trim();
+      const flags = customRe.flags.includes("g") ? customRe.flags : `${customRe.flags}g`;
+      const gRe = new RegExp(customRe.source, flags);
+      let cm;
+      while ((cm = gRe.exec(text)) !== null) {
+        addUid(cm[1] || cm[0]);
+        if (cm[0].length === 0) gRe.lastIndex++;
+      }
     }
-    const labeled = text.match(/\bunique\s*id\s*[:#\-]?\s*([A-Z0-9\-\/]{4,20})\b/i);
-    if (labeled && !/^(not|nil|na|none|pending)$/i.test(labeled[1])) {
-      return labeled[1].trim();
+
+    // Explicit "Unique ID: 13211, 13212 / 13213"
+    const labelRe = /\bunique\s*id\s*[:#\-]?\s*([A-Z0-9\-\/,\s]{4,120})/gi;
+    let lm;
+    while ((lm = labelRe.exec(text)) !== null) {
+      const chunk = lm[1].split(/\n/)[0];
+      const parts = chunk.split(/[,;/\s]+/).map((s) => s.trim()).filter(Boolean);
+      for (const p of parts) {
+        if (/^\d{4,12}$/.test(p) || /^(?:UID|ID)[A-Z0-9]{3,12}$/i.test(p)) addUid(p);
+        else break;
+      }
     }
-    // Check standalone Unique ID lines (e.g. "13211", "12560", "UID12345") — ignore amounts/CO/subject lines
+
     const lines = text.split("\n").map((l) => l.trim()).filter(Boolean);
-    const maxScan = text.length <= 250 ? lines.length : Math.min(4, lines.length);
+    const maxScan = Math.min(50, lines.length);
     for (let i = 0; i < maxScan; i++) {
       const line = lines[i];
+
+      // Multi-entry Travel reply rule: "CLIENT NAME = 13211", "1. MEENA SHAH - 13212", "NAME : 13213"
+      const mPair = line.match(/^(?:\d{1,2}[.)]\s*)?([A-Za-z][A-Za-z0-9\s.,/&()'-]{1,70}?)\s*[=:\-–]\s*(\d{4,12})(?:\b|$)/);
+      if (mPair) {
+        const left = mPair[1].trim();
+        const num = mPair[2];
+        const hasMoneyNear = /₹|\brs\.?\s*\d|\d\s*%/i.test(line);
+        if (!hasMoneyNear && !NON_UID_KEYS_RE.test(left) && !/^(?:co|dis|ncb)\s+/i.test(left)) {
+          addUid(num);
+          continue;
+        }
+      }
+
+      // Standalone Unique ID lines (ignore financial/subject/greeting lines)
       if (/[=₹]|(?:\bco\b|\brs\b|\bidv\b|\bpremium\b|\bamt\b|\bdis\b|\btpa\d|\bfresh\b|\brenewal\b)/i.test(line)) continue;
       if (/^(thanks|thank you|regards|ok|okay|done|noted|please|pls|attach|ncb|fresh|renewal|hi|hello|sent|from|to|cc|subject|date)/i.test(line)) continue;
       const mStart = line.match(/^(\d{4,12})(?:\s|$)/);
-      if (mStart) return mStart[1];
+      if (mStart) {
+        addUid(mStart[1]);
+        continue;
+      }
       if (/^(?:uid|id)[:#\-\s]*([A-Z0-9]{4,14})$/i.test(line)) {
-        return line.replace(/^(?:uid|id)[:#\-\s]*/i, "").trim();
+        addUid(line.replace(/^(?:uid|id)[:#\-\s]*/i, ""));
       }
     }
-    return "";
+    return Array.from(uidSet);
+  }
+
+  function extractUniqueIdFromMessageText(rawText, customRe = null) {
+    return extractUniqueIdsFromMessageText(rawText, customRe)[0] || "";
   }
 
   async function fetchThreadViaPrintView(tid, customRe = null, myEmails = []) {
@@ -84,7 +140,8 @@
     const msgTables = Array.from(doc.querySelectorAll("table.message, div.message"));
     const hasMsgTables = msgTables.length > 0;
     const msgCount = msgTables.length || 1;
-    let foundUid = "";
+    const foundUidSet = new Set();
+    let isAlreadyDone = false;
     let lastSender = "";
     let lastDate = "";
     let lastPreview = "";
@@ -109,17 +166,26 @@
       const rawClean = (clone.textContent || "").replace(/[ \t]+\n/g, "\n").replace(/\n{2,}/g, "\n").trim();
       const cleanText = stripQuotedAttribution(rawClean) || rawClean;
 
-      if (!foundUid && /already\s*done.*ignore|ignore\s*(?:this\s*)?(?:entry|pls|please)/i.test(cleanText)) {
-        foundUid = "ALREADY_DONE";
+      if (/already\s*done.*ignore|ignore\s*(?:this\s*)?(?:entry|pls|please)/i.test(cleanText)) {
+        isAlreadyDone = true;
       }
-      // Unique ID is ALWAYS sent by me, never from incoming agent mails!
-      if (!foundUid && isFromMe) {
-        const uid = extractUniqueIdFromMessageText(cleanText, customRe);
-        if (uid) foundUid = uid;
+      // Unique IDs are ALWAYS sent by me; scan EVERY reply block (multi-entry Travel may reply in chunks)
+      if (isFromMe) {
+        const uids = extractUniqueIdsFromMessageText(cleanText, customRe);
+        for (const u of uids) foundUidSet.add(u);
       }
       if (cleanText) lastPreview = cleanText.replace(/\s+/g, " ").slice(0, 110);
     }
-    return { foundUid, msgCount, lastSender, lastDate, lastPreview };
+    const foundUids = Array.from(foundUidSet);
+    return {
+      foundUids,
+      foundUid: foundUids[0] || (isAlreadyDone ? "ALREADY_DONE" : ""),
+      isAlreadyDone,
+      msgCount,
+      lastSender,
+      lastDate,
+      lastPreview
+    };
   }
 
   function editDistance(a, b) {
@@ -317,7 +383,7 @@
   async function setAuditCache(cache) {
     try {
       if (chrome?.storage?.local) {
-        await setAuditCache(cache);
+        await chrome.storage.local.set({ uidAuditVerifiedCache: cache });
         return;
       }
     } catch {}
@@ -433,20 +499,31 @@
 
         const myEmails = getMyGmailIdentities();
         const matchedUidMap = {};
-        const recordMatchedUid = (rawUid, snap, extra = {}) => {
-          if (!rawUid || rawUid === "ALREADY_DONE") return;
-          const cleanUid = String(rawUid).replace(/\D+/g, "");
-          if (!cleanUid) return;
-          matchedUidMap[cleanUid] = {
-            uid: cleanUid,
-            tid: snap.tid,
-            subject: snap.subj || "",
-            sender: snap.sender || "",
-            dateStr: extra.dateStr || snap.dateStr || "",
-            link: `${window.location.origin}${prefix}/#all/${encodeURIComponent(snap.tid)}`,
-            lastPreview: extra.lastPreview || snap.snippet || "",
-            msgCount: Number(extra.msgCount) || 1
-          };
+        const recordMatchedUids = (uids, snap, extra = {}) => {
+          const rawList = Array.isArray(uids) ? uids : (uids ? [uids] : []);
+          const cleanUids = Array.from(new Set(
+            rawList
+              .filter((u) => u && u !== "ALREADY_DONE")
+              .map((u) => String(u).replace(/\D+/g, ""))
+              .filter(Boolean)
+          ));
+          if (cleanUids.length === 0) return;
+          const expectedCnt = getExpectedEntryCount(snap.subj);
+          for (const cleanUid of cleanUids) {
+            matchedUidMap[cleanUid] = {
+              uid: cleanUid,
+              tid: snap.tid,
+              subject: snap.subj || "",
+              sender: snap.sender || "",
+              dateStr: extra.dateStr || snap.dateStr || "",
+              link: `${window.location.origin}${prefix}/#all/${encodeURIComponent(snap.tid)}`,
+              lastPreview: extra.lastPreview || snap.snippet || "",
+              msgCount: Number(extra.msgCount) || 1,
+              multi_entry_count: cleanUids.length,
+              expected_entry_count: expectedCnt,
+              sibling_uids: cleanUids.slice(0, 50)
+            };
+          }
         };
 
         for (const t of threads) {
@@ -456,17 +533,30 @@
             verifiedCount++;
             continue;
           }
-          if (t.hasMe) {
-            const snipUid = extractUniqueIdFromMessageText(t.snippet, customRe);
-            if (snipUid) {
-              cache[t.tid] = snipUid;
-              recordMatchedUid(snipUid, t);
+          const expectedCnt = getExpectedEntryCount(t.subj);
+          const isMulti = isTravelOrMultiEntrySubject(t.subj);
+          const cachedRaw = cache[t.tid];
+          const cachedUids = Array.isArray(cachedRaw)
+            ? cachedRaw
+            : (cachedRaw && cachedRaw !== "ALREADY_DONE" ? [cachedRaw] : []);
+
+          // Never shortcut on truncated Gmail snippet for multi-entry / Travel threads
+          if (t.hasMe && !isMulti && expectedCnt <= 1) {
+            const snipUids = extractUniqueIdsFromMessageText(t.snippet, customRe);
+            if (snipUids.length >= 1) {
+              cache[t.tid] = snipUids;
+              recordMatchedUids(snipUids, t);
               verifiedCount++;
               continue;
             }
           }
-          if (cache[t.tid]) {
-            recordMatchedUid(cache[t.tid], t);
+          if (cachedRaw === "ALREADY_DONE") {
+            cachedSkip++;
+            verifiedCount++;
+            continue;
+          }
+          if (cachedUids.length > 0 && (!isMulti || cachedUids.length >= expectedCnt)) {
+            recordMatchedUids(cachedUids, t);
             cachedSkip++;
             verifiedCount++;
             continue;
@@ -486,13 +576,27 @@
             const item = toFetch[idx];
             try {
               const parsed = await fetchThreadViaPrintView(item.tid, customRe, myEmails);
-              if (parsed.foundUid) {
-                cache[item.tid] = parsed.foundUid;
-                recordMatchedUid(parsed.foundUid, item, {
+              const expectedCnt = getExpectedEntryCount(item.subj);
+              const foundUids = Array.isArray(parsed.foundUids) ? parsed.foundUids : (parsed.foundUid && parsed.foundUid !== "ALREADY_DONE" ? [parsed.foundUid] : []);
+              if (foundUids.length > 0) {
+                cache[item.tid] = foundUids;
+                recordMatchedUids(foundUids, item, {
                   dateStr: parsed.lastDate || item.dateStr,
                   lastPreview: parsed.lastPreview || item.snippet,
                   msgCount: parsed.msgCount
                 });
+                verifiedCount++;
+                if (expectedCnt >= 2 && foundUids.length < expectedCnt) {
+                  missing.push({
+                    ...item,
+                    msgCount: parsed.msgCount,
+                    dateStr: parsed.lastDate || item.dateStr,
+                    lastPreview: `[Partial Multi-Entry: Found ${foundUids.length}/${expectedCnt} UIDs: ${foundUids.join(", ")}] ${parsed.lastPreview || item.snippet}`,
+                    link: `${window.location.origin}${prefix}/#all/${encodeURIComponent(item.tid)}`
+                  });
+                }
+              } else if (parsed.isAlreadyDone) {
+                cache[item.tid] = "ALREADY_DONE";
                 verifiedCount++;
               } else {
                 missing.push({

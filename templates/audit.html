@@ -149,6 +149,21 @@
   .diff-item { padding: 4px 6px; border-radius: 6px; background: var(--surface-2); }
   .empty { text-align: center; padding: 32px; color: var(--muted); font-size: 0.88rem; }
   code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.78rem; }
+  .prog-track { width: 100%; height: 9px; border-radius: 999px; background: var(--surface-2); border: 1px solid var(--border); overflow: hidden; }
+  .prog-fill { height: 100%; background: var(--accent); transition: width 0.25s ease; }
+  .prog-fill.ok { background: #10B981; }
+  .prog-box { display: none; flex-direction: column; gap: 5px; margin-top: 4px; padding: 8px 10px; border-radius: 8px; background: var(--surface-2); border: 1px solid var(--border); font-size: 0.76rem; }
+  .prog-box.show { display: flex; }
+  .kpi-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; }
+  @media (max-width: 1000px) { .kpi-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+  @media (max-width: 600px) { .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  .kpi-card { background: var(--surface-2); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; }
+  .kpi-lbl { font-size: 0.7rem; color: var(--muted); font-weight: 700; text-transform: uppercase; }
+  .kpi-val { font-size: 1.3rem; font-weight: 800; margin-top: 2px; }
+  .cmd-card { background: var(--accent-soft); border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; }
+  .cmd-pre { display: none; max-height: 360px; overflow: auto; background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 12px; font-size: 0.75rem; white-space: pre-wrap; margin: 0; }
+  .cmd-pre.show { display: block; }
+  .btn-live-on { background: var(--ok-bg); color: var(--ok-text); border-color: var(--ok-bd); }
 </style>
 </head>
 <body>
@@ -158,6 +173,7 @@
     <span class="tag">Fix-As-You-Go</span>
   </div>
   <div class="hdr-actions">
+    <button type="button" class="btn btn-sm btn-live-on" id="btn-live-sync" title="Auto-refresh run status every 5 seconds while tab is visible">🟢 Live Sync: ON (5s)</button>
     <a href="/" class="btn btn-sm">← Workstation</a>
     <button type="button" class="btn btn-sm" id="btn-theme-toggle" title="Toggle Light / Dark Theme">🌙 Dark</button>
   </div>
@@ -212,6 +228,82 @@
         <button type="button" class="btn btn-sm" id="btn-refresh-pending" title="Re-run extract_all() only on unreviewed batches after live fixes">⚡ Re-Extract Pending Batches</button>
       </div>
       <div id="batches-summary-text" style="font-size:0.78rem; color:var(--muted);">No batches built yet for this run.</div>
+      <div id="build-progress-box" class="prog-box">
+        <div class="row" style="justify-content:space-between;">
+          <strong id="build-progress-title">Building batches...</strong>
+          <span id="build-progress-pct">0%</span>
+        </div>
+        <div class="prog-track"><div class="prog-fill" id="build-progress-fill" style="width:0%;"></div></div>
+        <div class="row" style="justify-content:space-between; color:var(--muted);">
+          <span id="build-progress-detail">0/0 PDFs • 0/0 batches</span>
+          <span id="build-progress-eta">ETA: --</span>
+        </div>
+        <div id="build-progress-err" style="display:none; color:var(--err-text); font-weight:600;"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Built-In Master Commander + Parallel Subagents Launch Card -->
+  <section class="cmd-card" id="commander-card">
+    <div class="row" style="justify-content:space-between;">
+      <div>
+        <div class="step-title" style="color:var(--accent-text);">Master Commander + Parallel Subagents</div>
+        <div id="commander-subtitle" style="font-size:0.84rem; font-weight:600; color:var(--text);">Ready for Run: 0 batches • Paste into Antigravity (Helium High).</div>
+      </div>
+      <div class="row">
+        <select id="commander-wave-select" aria-label="Wave Size">
+          <option value="3" selected>3 Subagents / Wave (8GB RAM Safe)</option>
+          <option value="4">4 Subagents / Wave (Fast)</option>
+        </select>
+        <button type="button" class="btn btn-primary btn-sm" id="btn-copy-commander">📋 Copy Master Commander Prompt</button>
+        <button type="button" class="btn btn-sm" id="btn-preview-commander">👁️ Preview Prompt</button>
+        <a class="btn btn-sm" id="btn-download-commander" href="#">⬇️ Download .md</a>
+      </div>
+    </div>
+    <pre id="commander-preview-pre" class="cmd-pre"></pre>
+  </section>
+
+  <!-- Executive Summary, Insurer Breakdown & 1-Click Report Exports -->
+  <section class="card" style="gap:12px;">
+    <div class="row" style="justify-content:space-between;">
+      <div class="step-title">Executive Summary &amp; Reports</div>
+      <div class="row">
+        <a class="btn btn-sm" id="btn-export-xlsx" href="#">📥 Download Excel Report (.xlsx)</a>
+        <a class="btn btn-sm" id="btn-export-html" href="#">📄 Download Printable HTML Report</a>
+        <button type="button" class="btn btn-sm" id="btn-toggle-insurers">📊 Insurer Breakdown (0) ▸</button>
+      </div>
+    </div>
+    <div class="kpi-grid">
+      <div class="kpi-card"><div class="kpi-lbl">Total Audited</div><div class="kpi-val" id="kpi-audited">0</div></div>
+      <div class="kpi-card"><div class="kpi-lbl">Clean %</div><div class="kpi-val" id="kpi-clean-pct">0%</div></div>
+      <div class="kpi-card"><div class="kpi-lbl">Auto-Fixed</div><div class="kpi-val" id="kpi-fixed" style="color:var(--ok-text);">0</div></div>
+      <div class="kpi-card"><div class="kpi-lbl">Action Needed</div><div class="kpi-val" id="kpi-action" style="color:var(--warn-text);">0</div></div>
+      <div class="kpi-card"><div class="kpi-lbl">No Mail UID</div><div class="kpi-val" id="kpi-nomail">0</div></div>
+      <div class="kpi-card"><div class="kpi-lbl">Deferred</div><div class="kpi-val" id="kpi-deferred" style="color:var(--err-text);">0</div></div>
+    </div>
+    <div id="insurer-panel-body" style="display:none;">
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Insurer</th>
+              <th>Total</th>
+              <th>Clean</th>
+              <th>Auto-Fixed</th>
+              <th>Deferred</th>
+              <th>Excel Err</th>
+              <th>Portal Diff</th>
+              <th>Gmail Diff</th>
+              <th>No Mail</th>
+              <th>Action Needed</th>
+              <th>Clean %</th>
+            </tr>
+          </thead>
+          <tbody id="insurer-tbody">
+            <tr><td colspan="11" class="empty" style="padding:14px;">No audited policies yet.</td></tr>
+          </tbody>
+        </table>
+      </div>
     </div>
   </section>
 
@@ -253,6 +345,12 @@
       <div class="step-title">Batch Control Strip (1-Click Fix-As-You-Go Loop)</div>
       <button type="button" class="btn btn-sm" id="btn-refresh-results">🔄 Refresh Results</button>
     </div>
+    <div id="review-progress-wrap" style="display:flex; flex-direction:column; gap:4px; font-size:0.78rem; color:var(--muted);">
+      <div class="row" style="justify-content:space-between;">
+        <span id="review-progress-text">Reviewed 0 / 0 batches • 0 / 0 policies • 0%</span>
+      </div>
+      <div class="prog-track"><div class="prog-fill ok" id="review-progress-fill" style="width:0%;"></div></div>
+    </div>
     <div id="batch-strip" class="batch-grid">
       <div class="empty" style="padding:10px; width:100%;">Click <b>Build AI Batches</b> to generate <code>batch_XX.json</code> &amp; ready-to-paste Antigravity prompts.</div>
     </div>
@@ -292,6 +390,6 @@
   </section>
 </main>
 
-<script src="/static/js/audit_dashboard.js?v=1.0"></script>
+<script src="/static/js/audit_dashboard.js?v=2.0"></script>
 </body>
 </html>

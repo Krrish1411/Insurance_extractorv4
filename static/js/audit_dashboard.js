@@ -2,11 +2,18 @@
   "use strict";
 
   const THEME_KEY = "insAuditTheme";
+  const LIVE_SYNC_KEY = "insAuditLiveSync";
   let currentRunId = "";
   let currentStatus = null;
   let activeFilter = "ACTION_NEEDED";
   let searchQuery = "";
   let skippedExpanded = false;
+  let insurersExpanded = false;
+  let commanderPreviewOpen = false;
+  let liveSyncEnabled = true;
+  let liveSyncTimer = null;
+  let buildPollTimer = null;
+  let buildPollTicks = 0;
 
   const BUCKET_META = {
     ALL_CLEAN: { label: "🟢 All Clean", cls: "b-ok" },
@@ -289,6 +296,195 @@
     tbody.innerHTML = exRows.concat(dlRows).join("");
   }
 
+  function applyLiveSyncUi() {
+    const btn = document.getElementById("btn-live-sync");
+    if (!btn) return;
+    btn.classList.toggle("btn-live-on", liveSyncEnabled);
+    btn.textContent = liveSyncEnabled ? "🟢 Live Sync: ON (5s)" : "⏸️ Live Sync: OFF";
+    try { localStorage.setItem(LIVE_SYNC_KEY, liveSyncEnabled ? "1" : "0"); } catch {}
+  }
+
+  function startLiveSyncLoop() {
+    if (liveSyncTimer) clearInterval(liveSyncTimer);
+    liveSyncTimer = setInterval(() => {
+      if (!liveSyncEnabled || document.hidden || !currentRunId) return;
+      loadRunStatus(currentRunId, { silent: true });
+    }, 5000);
+  }
+
+  function formatEta(sec) {
+    if (sec === null || sec === undefined || Number.isNaN(Number(sec))) return "--";
+    const s = Math.max(0, Math.round(Number(sec)));
+    if (s < 60) return `${s}s`;
+    const m = Math.floor(s / 60);
+    return `${m}m ${s % 60}s`;
+  }
+
+  function setBuildControlsDisabled(disabled) {
+    ["btn-build-batches", "btn-refresh-pending", "batch-size-select"].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.disabled = Boolean(disabled);
+    });
+  }
+
+  function renderBuildProgress(job) {
+    const box = document.getElementById("build-progress-box");
+    const titleEl = document.getElementById("build-progress-title");
+    const pctEl = document.getElementById("build-progress-pct");
+    const fillEl = document.getElementById("build-progress-fill");
+    const detailEl = document.getElementById("build-progress-detail");
+    const etaEl = document.getElementById("build-progress-eta");
+    const errEl = document.getElementById("build-progress-err");
+    if (!box) return;
+
+    const state = job?.state || "idle";
+    if (state === "idle") {
+      box.classList.remove("show");
+      setBuildControlsDisabled(false);
+      return;
+    }
+
+    box.classList.add("show");
+    const pct = Math.max(0, Math.min(100, Number(job.percent || 0)));
+    const done = Number(job.processed_pdfs || 0);
+    const total = Number(job.total_policies || 0);
+    const bDone = Number(job.batches_written || 0);
+    const bTot = Number(job.total_batches || 0);
+    const errs = Number(job.error_count || 0);
+    const uidTxt = job.current_uid ? ` • UID ${job.current_uid}` : "";
+
+    if (titleEl) {
+      titleEl.textContent = state === "running"
+        ? (job.only_pending ? "⚡ Re-extracting pending batches..." : "📦 Building AI audit batches...")
+        : state === "done"
+          ? `✅ Build finished (${bDone} batch(es) written)`
+          : "❌ Build failed";
+    }
+    if (pctEl) pctEl.textContent = `${pct}%`;
+    if (fillEl) {
+      fillEl.style.width = `${pct}%`;
+      fillEl.classList.toggle("ok", state === "done");
+    }
+    if (detailEl) detailEl.textContent = `${done}/${total} PDFs • ${bDone}/${bTot} batches${uidTxt}`;
+    if (etaEl) etaEl.textContent = state === "running" ? `ETA: ${formatEta(job.eta_sec)}` : `${job.elapsed_sec || 0}s`;
+    if (errEl) {
+      if (errs > 0 || (state === "error" && job.last_error)) {
+        errEl.style.display = "block";
+        errEl.textContent = state === "error"
+          ? `Error: ${job.last_error || "Unknown error"}`
+          : `⚠️ ${errs} PDF(s) fell back to vision (${job.last_error || "check pdf_path"})`;
+      } else {
+        errEl.style.display = "none";
+      }
+    }
+    setBuildControlsDisabled(state === "running");
+  }
+
+  function stopBuildPoll() {
+    if (buildPollTimer) {
+      clearInterval(buildPollTimer);
+      buildPollTimer = null;
+    }
+    buildPollTicks = 0;
+  }
+
+  function ensureBuildPoll(runId) {
+    if (buildPollTimer) return;
+    buildPollTicks = 0;
+    buildPollTimer = setInterval(async () => {
+      if (!runId || runId !== currentRunId) {
+        stopBuildPoll();
+        return;
+      }
+      try {
+        const res = await apiJson(`/api/ai-audit/run/${encodeURIComponent(runId)}/build-progress`);
+        const job = res.job || {};
+        renderBuildProgress(job);
+        buildPollTicks++;
+        if (buildPollTicks % 3 === 0 || job.state !== "running") {
+          await loadRunStatus(runId, { silent: true });
+        }
+        if (job.state !== "running") {
+          stopBuildPoll();
+          if (job.state === "done") {
+            showBanner(`Batch build done: ${job.batches_written} batch(es) written${job.error_count ? ` (${job.error_count} PDF fallback)` : ""}.`);
+          } else if (job.state === "error") {
+            showBanner(`Batch build failed: ${job.last_error || "Unknown error"}`, true);
+          }
+        }
+      } catch {}
+    }, 1200);
+  }
+
+  function renderCommanderAndExports() {
+    const st = currentStatus || {};
+    const rid = currentRunId || "";
+    const batches = st.batches || [];
+    const totalB = batches.length;
+    const reviewedB = batches.filter((b) => b.result_ready).length;
+    const pendingB = Math.max(0, totalB - reviewedB);
+    const waveSel = document.getElementById("commander-wave-select");
+    const ws = Number(waveSel?.value || 3);
+
+    const sub = document.getElementById("commander-subtitle");
+    if (sub) {
+      sub.textContent = `Ready for Run ${rid || "-"}: ${totalB} batches (${pendingB} pending) • Paste into Antigravity (Helium High).`;
+    }
+    const dlCmd = document.getElementById("btn-download-commander");
+    if (dlCmd && rid) {
+      dlCmd.href = `/api/ai-audit/run/${encodeURIComponent(rid)}/commander-prompt?wave_size=${encodeURIComponent(ws)}&download=1`;
+    }
+    const dlXlsx = document.getElementById("btn-export-xlsx");
+    if (dlXlsx && rid) dlXlsx.href = `/api/ai-audit/run/${encodeURIComponent(rid)}/export-report?format=xlsx`;
+    const dlHtml = document.getElementById("btn-export-html");
+    if (dlHtml && rid) dlHtml.href = `/api/ai-audit/run/${encodeURIComponent(rid)}/export-report?format=html`;
+
+    const fs = st.fault_summary || {};
+    const rows = st.merged_rows || [];
+    const totalAud = rows.length;
+    const cleanOk = (fs.ALL_CLEAN || 0) + (fs.EXTRACTOR_FIXED || 0);
+    const cleanPct = totalAud ? ((cleanOk / totalAud) * 100).toFixed(1) : "0";
+    const actionCnt = rows.filter((r) => r.fault_bucket !== "ALL_CLEAN" && r.fault_bucket !== "EXTRACTOR_FIXED").length;
+    document.getElementById("kpi-audited").textContent = String(totalAud);
+    document.getElementById("kpi-clean-pct").textContent = `${cleanPct}%`;
+    document.getElementById("kpi-fixed").textContent = String(fs.EXTRACTOR_FIXED || 0);
+    document.getElementById("kpi-action").textContent = String(actionCnt);
+    document.getElementById("kpi-nomail").textContent = String(fs.NO_MAIL_UID || 0);
+    document.getElementById("kpi-deferred").textContent = String(fs.EXTRACTOR_BUG_DEFERRED || 0);
+
+    const insRows = Array.isArray(st.insurer_summary) ? st.insurer_summary : [];
+    const insBtn = document.getElementById("btn-toggle-insurers");
+    if (insBtn) insBtn.textContent = `📊 Insurer Breakdown (${insRows.length}) ${insurersExpanded ? "▾" : "▸"}`;
+    const insBody = document.getElementById("insurer-panel-body");
+    if (insBody) insBody.style.display = insurersExpanded ? "block" : "none";
+    const insTbody = document.getElementById("insurer-tbody");
+    if (insTbody) {
+      insTbody.innerHTML = insRows.length === 0
+        ? `<tr><td colspan="11" class="empty" style="padding:14px;">No audited policies yet.</td></tr>`
+        : insRows.map((ir) => `
+          <tr>
+            <td><b>${escHtml(ir.insurer)}</b></td>
+            <td>${ir.total}</td>
+            <td>${ir.all_clean}</td>
+            <td>${ir.extractor_fixed}</td>
+            <td>${ir.extractor_deferred}</td>
+            <td>${ir.excel_error}</td>
+            <td>${ir.portal_mismatch}</td>
+            <td>${ir.gmail_conflict}</td>
+            <td>${ir.no_mail_uid}</td>
+            <td><b>${ir.action_needed}</b></td>
+            <td>${ir.clean_pct}%</td>
+          </tr>`).join("");
+    }
+
+    const totalPolicies = batches.reduce((acc, b) => acc + Number(b.count || 0), 0) || Number(st.total_selected || 0);
+    const revPct = totalB ? Math.round((reviewedB / totalB) * 100) : 0;
+    const revTxt = document.getElementById("review-progress-text");
+    if (revTxt) revTxt.textContent = `Reviewed ${reviewedB} / ${totalB} batches • ${totalAud} / ${totalPolicies} policies • ${revPct}%`;
+    const revFill = document.getElementById("review-progress-fill");
+    if (revFill) revFill.style.width = `${revPct}%`;
+  }
+
   function renderStatus() {
     const st = currentStatus || {};
     document.getElementById("metric-pdfs").textContent = `${st.pdfs_ready || 0} / ${st.total_selected || 0} PDFs Ready`;
@@ -314,25 +510,28 @@
       defTxt.textContent = `${defCnt} tricky extractor bug(s) were deferred during inline batch reviews.`;
       defBtn.textContent = `🔧 Export Deferred Extractor Bugs (${defCnt})`;
     }
+    renderCommanderAndExports();
+    renderBuildProgress(st.build_job);
+    if (st.build_job?.state === "running") ensureBuildPoll(currentRunId);
     renderSkippedPanel();
     renderBatchStrip();
     renderFilterChips();
     renderRowsTable();
   }
 
-  async function loadRunStatus(runId) {
+  async function loadRunStatus(runId, opts = {}) {
     if (!runId) return;
     currentRunId = runId;
     try {
       currentStatus = await apiJson(`/api/ai-audit/run/${encodeURIComponent(runId)}/status`);
       const sel = document.getElementById("batch-size-select");
-      if (sel && currentStatus.batch_size) {
+      if (!opts.silent && sel && currentStatus.batch_size) {
         const strVal = String(currentStatus.batch_size);
         if (Array.from(sel.options).some((o) => o.value === strVal)) sel.value = strVal;
       }
       renderStatus();
     } catch (err) {
-      showBanner(`Failed to load run status: ${err.message}`, true);
+      if (!opts.silent) showBanner(`Failed to load run status: ${err.message}`, true);
     }
   }
 
@@ -363,9 +562,52 @@
     let savedTheme = "light";
     try { savedTheme = localStorage.getItem(THEME_KEY) || "light"; } catch {}
     applyTheme(savedTheme);
+    try {
+      const ls = localStorage.getItem(LIVE_SYNC_KEY);
+      liveSyncEnabled = ls !== "0";
+    } catch {}
+    applyLiveSyncUi();
+    startLiveSyncLoop();
 
+    document.getElementById("btn-live-sync")?.addEventListener("click", () => {
+      liveSyncEnabled = !liveSyncEnabled;
+      applyLiveSyncUi();
+    });
     document.getElementById("btn-theme-toggle")?.addEventListener("click", () => {
       applyTheme(document.body.classList.contains("dark") ? "light" : "dark");
+    });
+    document.getElementById("commander-wave-select")?.addEventListener("change", () => renderCommanderAndExports());
+    document.getElementById("btn-copy-commander")?.addEventListener("click", async () => {
+      const ws = Number(document.getElementById("commander-wave-select")?.value || 3);
+      try {
+        const data = await apiJson(`/api/ai-audit/run/${encodeURIComponent(currentRunId)}/commander-prompt?wave_size=${encodeURIComponent(ws)}`);
+        await copyText(data.prompt_text || "");
+        showBanner(`Copied Master Commander Prompt (${ws} subagents/wave) — paste into Antigravity (Helium High)!`);
+      } catch (err) {
+        showBanner(`Could not copy Commander prompt: ${err.message}`, true);
+      }
+    });
+    document.getElementById("btn-preview-commander")?.addEventListener("click", async () => {
+      const pre = document.getElementById("commander-preview-pre");
+      if (!pre) return;
+      commanderPreviewOpen = !commanderPreviewOpen;
+      if (!commanderPreviewOpen) {
+        pre.classList.remove("show");
+        return;
+      }
+      const ws = Number(document.getElementById("commander-wave-select")?.value || 3);
+      try {
+        const data = await apiJson(`/api/ai-audit/run/${encodeURIComponent(currentRunId)}/commander-prompt?wave_size=${encodeURIComponent(ws)}`);
+        pre.textContent = data.prompt_text || "";
+        pre.classList.add("show");
+      } catch (err) {
+        commanderPreviewOpen = false;
+        showBanner(`Could not load preview: ${err.message}`, true);
+      }
+    });
+    document.getElementById("btn-toggle-insurers")?.addEventListener("click", () => {
+      insurersExpanded = !insurersExpanded;
+      renderCommanderAndExports();
     });
     document.getElementById("btn-reload-runs")?.addEventListener("click", () => loadRuns(currentRunId));
     document.getElementById("run-select")?.addEventListener("change", (e) => loadRunStatus(e.target.value));
@@ -429,30 +671,36 @@
 
     document.getElementById("btn-build-batches")?.addEventListener("click", async () => {
       const bsize = Number(document.getElementById("batch-size-select")?.value || 12);
+      setBuildControlsDisabled(true);
       try {
         const res = await apiJson("/api/ai-audit/build-batches", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ run_id: currentRunId, batch_size: bsize, only_pending: false }),
         });
-        showBanner(`Built ${res.batches_built} batch(es) covering ${res.total_selected} policies (${res.batch_size}/batch).`);
-        await loadRunStatus(currentRunId);
+        renderBuildProgress(res.job);
+        ensureBuildPoll(currentRunId);
+        showBanner(res.already_running ? "Batch build already running — attached live progress bar." : "Started async batch build — live progress below.");
       } catch (err) {
+        setBuildControlsDisabled(false);
         showBanner(`Build batches failed: ${err.message}`, true);
       }
     });
 
     document.getElementById("btn-refresh-pending")?.addEventListener("click", async () => {
       const bsize = Number(document.getElementById("batch-size-select")?.value || 12);
+      setBuildControlsDisabled(true);
       try {
         const res = await apiJson(`/api/ai-audit/run/${encodeURIComponent(currentRunId)}/refresh-pending`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ batch_size: bsize }),
         });
-        showBanner(`Re-extracted ${res.batches_built} pending batch(es) (skipped ${res.skipped_reviewed} reviewed).`);
-        await loadRunStatus(currentRunId);
+        renderBuildProgress(res.job);
+        ensureBuildPoll(currentRunId);
+        showBanner(res.already_running ? "Build already running — attached live progress bar." : "Started re-extract of pending batches — live progress below.");
       } catch (err) {
+        setBuildControlsDisabled(false);
         showBanner(`Refresh pending failed: ${err.message}`, true);
       }
     });

@@ -1,5 +1,6 @@
 """AI Audit & Verification Suite API routes (Phase 1: runs, UID queue, vault ingest, inline PDF)."""
 
+import io
 import os
 import tempfile
 import traceback
@@ -101,12 +102,12 @@ def api_ai_audit_build_batches():
         run_id = audit_eng.sanitize_run_id(data.get("run_id"))
         batch_size = audit_eng.clamp_batch_size(data.get("batch_size"))
         only_pending = bool(data.get("only_pending", False))
-        res = audit_eng.build_ai_audit_batches(
+        job = audit_eng.start_build_batches_async(
             run_id=run_id,
             batch_size=batch_size,
             only_pending=only_pending,
         )
-        return jsonify({"ok": True, **res})
+        return jsonify({"ok": True, "async": True, "already_running": bool(job.get("already_running")), "job": job}), 202
     except Exception as exc:
         traceback.print_exc()
         return jsonify({"ok": False, "error": str(exc)}), 500
@@ -144,13 +145,63 @@ def api_ai_audit_batch_prompt(run_id, batch_id):
 def api_ai_audit_refresh_pending(run_id):
     try:
         data = request.get_json(silent=True) or {}
-        batch_size = audit_eng.clamp_batch_size(data.get("batch_size")) if data.get("batch_size") else None
-        res = audit_eng.build_ai_audit_batches(
+        batch_size = audit_eng.clamp_batch_size(data.get("batch_size")) if data.get("batch_size") else audit_eng.DEFAULT_BATCH_SIZE
+        job = audit_eng.start_build_batches_async(
             run_id=audit_eng.sanitize_run_id(run_id),
-            batch_size=batch_size or audit_eng.DEFAULT_BATCH_SIZE,
+            batch_size=batch_size,
             only_pending=True,
         )
-        return jsonify({"ok": True, **res})
+        return jsonify({"ok": True, "async": True, "already_running": bool(job.get("already_running")), "job": job}), 202
+    except Exception as exc:
+        traceback.print_exc()
+        return jsonify({"ok": False, "error": str(exc)}), 500
+
+
+@ai_audit_bp.route("/api/ai-audit/run/<run_id>/build-progress", methods=["GET"])
+def api_ai_audit_build_progress(run_id):
+    try:
+        return jsonify({"ok": True, "job": audit_eng.get_build_job_status(run_id)})
+    except Exception as exc:
+        traceback.print_exc()
+        return jsonify({"ok": False, "error": str(exc)}), 500
+
+
+@ai_audit_bp.route("/api/ai-audit/run/<run_id>/commander-prompt", methods=["GET"])
+def api_ai_audit_commander_prompt(run_id):
+    try:
+        rid = audit_eng.sanitize_run_id(run_id)
+        ws = request.args.get("wave_size", default=3, type=int)
+        prompt_text = audit_eng.get_commander_prompt_text(rid, wave_size=ws)
+        if request.args.get("download") == "1":
+            buf = io.BytesIO(prompt_text.encode("utf-8"))
+            return send_file(
+                buf,
+                mimetype="text/markdown; charset=utf-8",
+                as_attachment=True,
+                download_name=f"COMMANDER_AUDIT_PROMPT_{rid}.md",
+            )
+        return jsonify({"ok": True, "run_id": rid, "wave_size": max(2, min(4, int(ws or 3))), "prompt_text": prompt_text})
+    except Exception as exc:
+        traceback.print_exc()
+        return jsonify({"ok": False, "error": str(exc)}), 500
+
+
+@ai_audit_bp.route("/api/ai-audit/run/<run_id>/export-report", methods=["GET"])
+def api_ai_audit_export_report(run_id):
+    try:
+        rid = audit_eng.sanitize_run_id(run_id)
+        fmt = (request.args.get("format") or "xlsx").strip().lower()
+        if fmt == "html":
+            doc, fname = audit_eng.export_audit_report_html(rid)
+            buf = io.BytesIO(doc.encode("utf-8"))
+            return send_file(buf, mimetype="text/html; charset=utf-8", as_attachment=True, download_name=fname)
+        buf, fname = audit_eng.export_audit_report_xlsx(rid)
+        return send_file(
+            buf,
+            mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            as_attachment=True,
+            download_name=fname,
+        )
     except Exception as exc:
         traceback.print_exc()
         return jsonify({"ok": False, "error": str(exc)}), 500

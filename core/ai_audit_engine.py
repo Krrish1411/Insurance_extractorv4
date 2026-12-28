@@ -6,12 +6,18 @@ data/ai_audit/<run_id>/ (both gitignored / outside Git). Zero extra pip dependen
 """
 
 from datetime import datetime
+import html
+import io
 import json
 import math
 import os
 import re
 import shutil
+import threading
+import time
 import openpyxl
+from openpyxl.styles import Alignment, Font, PatternFill
+from openpyxl.utils import get_column_letter
 
 from core.agent_db import resolve_default_excel_path
 from core.benchmark_engine import DEFAULT_BENCHMARK_DIR, _to_num_str, _clean_date_val
@@ -454,8 +460,118 @@ def _results_dir(run_id):
     return os.path.join(_run_dir(run_id), "results")
 
 
+_BUILD_JOBS_LOCK = threading.Lock()
+_BUILD_JOBS = {}
+
+
+def _default_build_job(run_id):
+    return {
+        "run_id": sanitize_run_id(run_id),
+        "state": "idle",
+        "only_pending": False,
+        "batch_size": DEFAULT_BATCH_SIZE,
+        "processed_pdfs": 0,
+        "total_policies": 0,
+        "batches_written": 0,
+        "total_batches": 0,
+        "skipped_reviewed": 0,
+        "current_uid": "",
+        "error_count": 0,
+        "last_error": "",
+        "percent": 0,
+        "elapsed_sec": 0.0,
+        "eta_sec": None,
+        "started_at": "",
+        "finished_at": "",
+    }
+
+
+def get_build_job_status(run_id):
+    rid = sanitize_run_id(run_id)
+    with _BUILD_JOBS_LOCK:
+        snap = dict(_BUILD_JOBS.get(rid) or _default_build_job(rid))
+    return snap
+
+
+def start_build_batches_async(run_id, batch_size=DEFAULT_BATCH_SIZE, only_pending=False):
+    rid = sanitize_run_id(run_id)
+    bsize = clamp_batch_size(batch_size)
+    with _BUILD_JOBS_LOCK:
+        existing = _BUILD_JOBS.get(rid)
+        if existing and existing.get("state") == "running":
+            return {**dict(existing), "already_running": True}
+        t0 = time.monotonic()
+        job = {
+            **_default_build_job(rid),
+            "state": "running",
+            "only_pending": bool(only_pending),
+            "batch_size": bsize,
+            "started_at": datetime.now().isoformat(),
+        }
+        _BUILD_JOBS[rid] = job
+        init_snap = dict(job)
+
+    def _on_progress(**kw):
+        elapsed = round(time.monotonic() - t0, 1)
+        with _BUILD_JOBS_LOCK:
+            j = _BUILD_JOBS.get(rid)
+            if not j:
+                return
+            j.update(kw)
+            j["elapsed_sec"] = elapsed
+            total = int(j.get("total_policies") or 0)
+            done = int(j.get("processed_pdfs") or 0)
+            if total > 0:
+                j["percent"] = min(100, int(round((done / total) * 100)))
+                rate = done / elapsed if elapsed > 0 and done > 0 else 0
+                j["eta_sec"] = int(round((total - done) / rate)) if rate > 0 else None
+            else:
+                j["percent"] = 100
+                j["eta_sec"] = 0
+
+    def _runner():
+        try:
+            res = build_ai_audit_batches(
+                run_id=rid,
+                batch_size=bsize,
+                only_pending=only_pending,
+                progress_cb=_on_progress,
+            )
+            elapsed = round(time.monotonic() - t0, 1)
+            with _BUILD_JOBS_LOCK:
+                j = _BUILD_JOBS.get(rid)
+                if j:
+                    j.update({
+                        "state": "done",
+                        "batches_written": int(res.get("batches_built") or 0),
+                        "skipped_reviewed": int(res.get("skipped_reviewed") or 0),
+                        "total_policies": int(res.get("total_selected") or j.get("total_policies") or 0),
+                        "error_count": int(res.get("error_count") or j.get("error_count") or 0),
+                        "percent": 100,
+                        "elapsed_sec": elapsed,
+                        "eta_sec": 0,
+                        "current_uid": "",
+                        "finished_at": datetime.now().isoformat(),
+                    })
+        except Exception as exc:
+            elapsed = round(time.monotonic() - t0, 1)
+            with _BUILD_JOBS_LOCK:
+                j = _BUILD_JOBS.get(rid)
+                if j:
+                    j.update({
+                        "state": "error",
+                        "last_error": str(exc)[:400],
+                        "elapsed_sec": elapsed,
+                        "eta_sec": None,
+                        "finished_at": datetime.now().isoformat(),
+                    })
+
+    threading.Thread(target=_runner, name=f"audit-build-{rid}", daemon=True).start()
+    return {**init_snap, "already_running": False}
+
+
 def merge_gmail_uid_index(uid_map, from_date="", to_date="", synced_at=""):
-    """Merge incoming exact-UID Gmail subjects into data/ai_audit/gmail_uid_index.json."""
+    """Merge incoming exact-UID Gmail subjects (incl. multi-entry Travel metadata) into gmail_uid_index.json."""
     existing = _load_json(GMAIL_UID_INDEX_PATH, {})
     added_or_updated = 0
     now_iso = synced_at or datetime.now().isoformat()
@@ -464,6 +580,17 @@ def merge_gmail_uid_index(uid_map, from_date="", to_date="", synced_at=""):
             clean_uid = sanitize_uid(raw_uid)
             if not clean_uid or not isinstance(entry, dict):
                 continue
+            raw_sibs = entry.get("sibling_uids")
+            sibs = []
+            if isinstance(raw_sibs, list):
+                seen_s = set()
+                for s in raw_sibs:
+                    cs = sanitize_uid(s)
+                    if cs and cs not in seen_s:
+                        seen_s.add(cs)
+                        sibs.append(cs)
+                    if len(sibs) >= 50:
+                        break
             existing[clean_uid] = {
                 "uid": clean_uid,
                 "tid": str(entry.get("tid") or ""),
@@ -473,6 +600,9 @@ def merge_gmail_uid_index(uid_map, from_date="", to_date="", synced_at=""):
                 "link": str(entry.get("link") or ""),
                 "lastPreview": str(entry.get("lastPreview") or ""),
                 "msgCount": int(entry.get("msgCount") or 1),
+                "multi_entry_count": max(1, int(entry.get("multi_entry_count") or len(sibs) or 1)),
+                "expected_entry_count": max(1, int(entry.get("expected_entry_count") or 1)),
+                "sibling_uids": sibs,
                 "from_date": str(from_date or ""),
                 "to_date": str(to_date or ""),
                 "synced_at": now_iso,
@@ -574,8 +704,14 @@ def _render_batch_prompt_md(run_id, batch_id, batch_json_path, result_json_path,
 """
 
 
-def build_ai_audit_batches(run_id, batch_size=DEFAULT_BATCH_SIZE, only_pending=False, excel_path=None):
-    """Package 100% of selected UIDs into compact 12-policy batches with Fix-As-You-Go prompts."""
+def build_ai_audit_batches(
+    run_id,
+    batch_size=DEFAULT_BATCH_SIZE,
+    only_pending=False,
+    excel_path=None,
+    progress_cb=None,
+):
+    """Package 100% of selected UIDs into compact 12-policy batches with per-PDF fault isolation."""
     from extract_policy_v2 import extract_all, extract_text
 
     rid = sanitize_run_id(run_id)
@@ -599,8 +735,37 @@ def build_ai_audit_batches(run_id, batch_size=DEFAULT_BATCH_SIZE, only_pending=F
     os.makedirs(rdir, exist_ok=True)
 
     chunks = [selected_rows[i:i + bsize] for i in range(0, len(selected_rows), bsize)]
+    total_batches = len(chunks)
+    total_policies = len(selected_rows)
+
+    # Clean stale batch_XX.json / batch_XX_prompt.md files when rebuilding all (never touch results/)
+    if not only_pending:
+        for fn in os.listdir(bdir):
+            m_old = re.fullmatch(r"batch_(\d+)(?:_prompt\.md|\.json)", fn)
+            if m_old and int(m_old.group(1)) > total_batches:
+                try:
+                    os.unlink(os.path.join(bdir, fn))
+                except OSError:
+                    pass
+
     built = []
     skipped_reviewed = 0
+    processed_pdfs = 0
+    error_count = 0
+    last_error = ""
+
+    if progress_cb:
+        progress_cb(
+            processed_pdfs=0,
+            total_policies=total_policies,
+            batches_written=0,
+            total_batches=total_batches,
+            skipped_reviewed=0,
+            current_uid="",
+            error_count=0,
+            last_error="",
+        )
+
     for idx, chunk in enumerate(chunks, start=1):
         batch_id = f"batch_{idx:02d}"
         batch_json_path = os.path.join(bdir, f"{batch_id}.json")
@@ -608,23 +773,52 @@ def build_ai_audit_batches(run_id, batch_size=DEFAULT_BATCH_SIZE, only_pending=F
         result_json_path = os.path.join(rdir, f"{batch_id}_result.json")
         if only_pending and os.path.isfile(result_json_path):
             skipped_reviewed += 1
+            processed_pdfs += len(chunk)
+            if progress_cb:
+                progress_cb(
+                    processed_pdfs=processed_pdfs,
+                    total_policies=total_policies,
+                    batches_written=len(built),
+                    total_batches=total_batches,
+                    skipped_reviewed=skipped_reviewed,
+                    current_uid="",
+                    error_count=error_count,
+                    last_error=last_error,
+                )
             continue
 
         items = []
         for row in chunk:
             uid = row["unique_id"]
             pdf_path = resolve_audit_pdf_path(rid, uid) or ""
-            raw_text = extract_text(pdf_path) if pdf_path else ""
-            compact_text = _compact_layout_text(raw_text)
-            needs_vision = (not pdf_path) or len(raw_text.strip()) < 120
-            extractor_out = extract_all(pdf_path) if pdf_path else {}
+            raw_text = ""
+            compact_text = ""
+            extractor_out = {}
+            extractor_error = ""
+            needs_vision = not pdf_path
+
+            if pdf_path:
+                try:
+                    raw_text = extract_text(pdf_path) or ""
+                    compact_text = _compact_layout_text(raw_text)
+                    needs_vision = len(raw_text.strip()) < 120
+                    extractor_out = extract_all(pdf_path) or {}
+                except Exception as exc:
+                    extractor_error = str(exc)[:300]
+                    raw_text = ""
+                    compact_text = ""
+                    extractor_out = {}
+                    needs_vision = True
+                    error_count += 1
+                    last_error = f"UID {uid}: {extractor_error}"
+
             gmail_entry = gmail_index.get(uid)
             gmail_obj = (
                 {"gmail_status": "FOUND", **gmail_entry}
                 if gmail_entry
                 else {"gmail_status": "NO_MAIL_UID", "subject": "", "link": ""}
             )
-            items.append({
+            policy_item = {
                 "uid": uid,
                 "pdf_path": pdf_path,
                 "needs_pdf_vision": needs_vision,
@@ -633,7 +827,23 @@ def build_ai_audit_batches(run_id, batch_size=DEFAULT_BATCH_SIZE, only_pending=F
                 "excel_row": row,
                 "portal_row": portal_index.get(uid) or {},
                 "gmail": gmail_obj,
-            })
+            }
+            if extractor_error:
+                policy_item["extractor_error"] = extractor_error
+            items.append(policy_item)
+
+            processed_pdfs += 1
+            if progress_cb:
+                progress_cb(
+                    processed_pdfs=processed_pdfs,
+                    total_policies=total_policies,
+                    batches_written=len(built),
+                    total_batches=total_batches,
+                    skipped_reviewed=skipped_reviewed,
+                    current_uid=uid,
+                    error_count=error_count,
+                    last_error=last_error,
+                )
 
         batch_payload = {
             "run_id": rid,
@@ -653,13 +863,33 @@ def build_ai_audit_batches(run_id, batch_size=DEFAULT_BATCH_SIZE, only_pending=F
             "batch_json": batch_json_path,
             "prompt_md": prompt_md_path,
         })
+        if progress_cb:
+            progress_cb(
+                processed_pdfs=processed_pdfs,
+                total_policies=total_policies,
+                batches_written=len(built),
+                total_batches=total_batches,
+                skipped_reviewed=skipped_reviewed,
+                current_uid="",
+                error_count=error_count,
+                last_error=last_error,
+            )
+
+    save_run_config(rid, {
+        "batch_size": bsize,
+        "total_selected": total_policies,
+        "batch_count": total_batches,
+    })
 
     return {
         "run_id": rid,
         "batch_size": bsize,
-        "total_selected": len(selected_rows),
+        "total_selected": total_policies,
         "batches_built": len(built),
+        "total_batches": total_batches,
         "skipped_reviewed": skipped_reviewed,
+        "error_count": error_count,
+        "last_error": last_error,
         "batches": built,
     }
 
@@ -700,6 +930,401 @@ def _normalize_diffs(row):
         elif d:
             out.append({"field": "note", "pdf_val": "", "extractor_val": "", "excel_val": "", "portal_val": "", "gmail_val": "", "note": str(d)})
     return out
+
+
+def _build_insurer_summary(merged_rows):
+    by_ins = {}
+    for r in merged_rows:
+        ins = str(r.get("insurer") or "Unknown").strip() or "Unknown"
+        rec = by_ins.setdefault(ins, {
+            "insurer": ins,
+            "total": 0,
+            "all_clean": 0,
+            "extractor_fixed": 0,
+            "extractor_deferred": 0,
+            "excel_error": 0,
+            "portal_mismatch": 0,
+            "gmail_conflict": 0,
+            "no_mail_uid": 0,
+            "action_needed": 0,
+            "clean_pct": 0.0,
+        })
+        rec["total"] += 1
+        b = r.get("fault_bucket") or ""
+        if b == "ALL_CLEAN":
+            rec["all_clean"] += 1
+        elif b == "EXTRACTOR_FIXED":
+            rec["extractor_fixed"] += 1
+        elif b == "EXTRACTOR_BUG_DEFERRED":
+            rec["extractor_deferred"] += 1
+        elif b == "EXCEL_ERROR":
+            rec["excel_error"] += 1
+        elif b == "PORTAL_MISMATCH":
+            rec["portal_mismatch"] += 1
+        elif b == "GMAIL_CONFLICT":
+            rec["gmail_conflict"] += 1
+        elif b == "NO_MAIL_UID":
+            rec["no_mail_uid"] += 1
+        if b not in ("ALL_CLEAN", "EXTRACTOR_FIXED"):
+            rec["action_needed"] += 1
+    out = list(by_ins.values())
+    for rec in out:
+        ok_cnt = rec["all_clean"] + rec["extractor_fixed"]
+        rec["clean_pct"] = round((ok_cnt / rec["total"]) * 100, 1) if rec["total"] else 0.0
+    out.sort(key=lambda x: (-x["action_needed"], -x["total"], x["insurer"]))
+    return out
+
+
+def get_commander_prompt_text(run_id, wave_size=3):
+    rid = sanitize_run_id(run_id)
+    try:
+        ws = int(wave_size)
+    except (ValueError, TypeError):
+        ws = 3
+    ws = max(2, min(4, ws))
+    st = get_run_status(rid)
+    batches = st.get("batches") or []
+    total_batches = len(batches)
+    reviewed_batches = sum(1 for b in batches if b.get("result_ready"))
+    pending_batches = total_batches - reviewed_batches
+    total_policies = sum(int(b.get("count") or 0) for b in batches) or st.get("total_selected") or 0
+    bdir = f"data/ai_audit/{rid}/batches/"
+    rdir = f"data/ai_audit/{rid}/results/"
+    buckets_str = ", ".join(f"`{b}`" for b in FAULT_BUCKETS)
+
+    return f"""# Master Commander Audit Prompt — Run `{rid}` ({total_batches} Batches / {total_policies} Policies)
+
+You are the **Master Audit Commander** for `Insurance_extractorv4` (Run **`{rid}`**: `{total_batches}` batches built, `{reviewed_batches}` reviewed, `{pending_batches}` pending, `{total_policies}` policies).
+Orchestrate parallel **Read-Only Subagents** in waves of **`{ws}`** (safe for 8 GB RAM) to audit 100% of policies, then consolidate and fix all extractor bugs as the **Single Writer**.
+
+---
+
+## Strict Guardrails (ZERO EXCEPTIONS)
+1. **Read Rules First:** Read `memory/DO_NOT_BREAK.md` before auditing or editing anything (IRDAI OD+TP==Net, COMM PRE, TP IDV blank in Excel / `0` on portal, TP NCB blank, Package NCB=`0`, 2W mapping, India DD/MM/YYYY dates).
+2. **Subagents are 100% READ-ONLY on Code & Git:** Each subagent may ONLY read its `batch_XX.json` (and `pdf_path` if `needs_pdf_vision: true` or truncated) and write its single output file `{rdir}batch_XX_result.json`. Subagents must NEVER edit `extract_policy_v2.py` or run `git commit`.
+3. **Single-Writer Commander:** ONLY you (the Main Commander) may edit `extract_policy_v2.py`, run tests/zero-diff checks, update `memory/STATE.md` + `memory/CHANGELOG.md`, and run `git commit`.
+4. **100% Coverage (Shared-Bug Protection):** Never skip policies even if `Extractor == Excel == Portal`.
+5. **Exact-UID Gmail Matching Only:** Never guess missing threads. Catch human typos in Gmail subjects intelligently (e.g., `JPG` → `LPG`). Tag missing Gmail entries cleanly as `NO_MAIL_UID`.
+6. **Multi-Entry Travel Rule:** When `gmail.subject` contains `2 ENTRY` / `4 ENTRY` / `N ENTRY` or `TRAVEL` and `gmail.multi_entry_count > 1`, multiple travelers legitimately share the same Gmail thread & `NAME = UID` reply — NEVER falsely flag shared Travel threads as `GMAIL_CONFLICT`!
+7. **Resume-Safe & PII-Free:** Skip any batch whose `{rdir}batch_XX_result.json` already exists and is valid/complete. Never commit PII, client names, policy numbers, phones, emails, or `data/ai_audit/` files.
+
+---
+
+## Phase 0 — Pre-Flight Inventory
+1. List all `batch_\\d+\\.json` files in `{bdir}`.
+2. Validate any existing `batch_\\d+_result\\.json` in `{rdir}` (JSON valid + UID count matches batch + valid `fault_bucket`).
+3. Build `PENDING_BATCHES` containing only missing/incomplete batches.
+
+---
+
+## Phase 1 — Parallel Waves of `{ws}` Read-Only Subagents
+For each wave of up to `{ws}` batches from `PENDING_BATCHES`, invoke one Read-Only Subagent per batch using this verbatim task template:
+
+> **Subagent Task Template:**
+> Audit **every single policy** in `{bdir}<BATCH_ID>.json` (inspect `pdf_path` directly if `needs_pdf_vision: true` or `pdf_layout_text` is truncated).
+> Compare **PDF Ground Truth** vs. **Extractor (`extractor_out`)** vs. **Excel (`excel_row`)** vs. **MineInsu Portal (`portal_row`)** vs. **Gmail Subject (`gmail`)**.
+> Remember the **Multi-Entry Travel Rule** (shared Gmail threads with `multi_entry_count > 1` are valid) and obey `memory/DO_NOT_BREAK.md`.
+> Do NOT modify code or Git. Tag any extractor bug as `"EXTRACTOR_BUG_DEFERRED"` with exact insurer + field + root cause in `fix_summary`.
+> Write strict JSON to `{rdir}<BATCH_ID>_result.json`:
+> ```json
+> {{
+>   "run_id": "{rid}",
+>   "batch_id": "<BATCH_ID>",
+>   "reviewed_at": "ISO-8601",
+>   "policies": [
+>     {{
+>       "uid": "12345",
+>       "policy_no": "...",
+>       "client_name": "...",
+>       "insurer": "...",
+>       "fault_bucket": "ALL_CLEAN",
+>       "diffs": [
+>         {{"field": "od", "pdf_val": "...", "extractor_val": "...", "excel_val": "...", "portal_val": "...", "gmail_val": "...", "note": "..."}}
+>       ],
+>       "fix_summary": "",
+>       "ai_verdict": "Short plain-English verdict"
+>     }}
+>   ]
+> }}
+> ```
+> Allowed `fault_bucket` values: {buckets_str}.
+
+**Wave Gate:** After each wave completes, verify every newly written `batch_XX_result.json` parses cleanly, covers 100% of UIDs in its input batch, and uses only allowed `fault_bucket` values.
+
+---
+
+## Phase 2 — Single-Writer Commander Consolidated Fix & Verification Gate
+1. Collect every `EXTRACTOR_BUG_DEFERRED` row across all `{rdir}batch_*_result.json` files and group by **(insurer, field, root cause)**.
+2. Apply clean, generalized, non-brittle fixes in `extract_policy_v2.py` obeying `memory/DO_NOT_BREAK.md` (zero hardcoded single-policy hacks).
+3. Run the **4-Check Verification Loop** (repeat until 100% green):
+   - `python3 -m py_compile extract_policy_v2.py`
+   - `./venv/bin/python test_system.py`
+   - `./venv/bin/python test_accuracy.py`
+   - Zero-regression replay on cached benchmark PDFs (`DIFF_COUNT == 0`) + live `extract_all(pdf_path)` proof on every fixed PDF.
+4. Upgrade verified rows inside `{rdir}batch_XX_result.json` from `EXTRACTOR_BUG_DEFERRED` → `EXTRACTOR_FIXED` (preserving `diffs[]` so Excel/Portal corrections remain visible!).
+5. Update `memory/STATE.md` + `memory/CHANGELOG.md` (PII-free) and commit locally:
+   ```bash
+   git add extract_policy_v2.py memory/STATE.md memory/CHANGELOG.md
+   git commit -m "fix(extractor): consolidated fixes from audit run {rid}"
+   ```
+
+---
+
+## Phase 3 — Dashboard Check & Executive Report
+1. Run `python3 -c "from core.ai_audit_engine import get_run_status; s = get_run_status('{rid}'); print(len(s['batches']), sum(b['result_ready'] for b in s['batches']), s['fault_summary'])"` to confirm 100% batch coverage and zero schema errors.
+2. Print a concise executive summary grouped by **fault bucket** and **insurer**.
+3. Tell Krish to refresh **`http://127.0.0.1:5052/audit`** and download the final **Excel (`.xlsx`)** and **Printable HTML** reports.
+"""
+
+
+def _format_diffs_text(diffs):
+    if not isinstance(diffs, list) or not diffs:
+        return ""
+    lines = []
+    for d in diffs:
+        if not isinstance(d, dict):
+            lines.append(str(d))
+            continue
+        parts = []
+        for lbl, key in (("PDF", "pdf_val"), ("Ext", "extractor_val"), ("XL", "excel_val"), ("Portal", "portal_val"), ("Mail", "gmail_val")):
+            v = str(d.get(key) or "").strip()
+            if v:
+                parts.append(f"{lbl}={v}")
+        note = str(d.get("note") or "").strip()
+        tail = f" ({note})" if note else ""
+        lines.append(f"{d.get('field') or 'field'}: {' | '.join(parts)}{tail}")
+    return "\n".join(lines)
+
+
+def _style_xlsx_sheet(ws, headers, widths_cap=55):
+    hdr_fill = PatternFill(start_color="1E293B", end_color="1E293B", fill_type="solid")
+    hdr_font = Font(bold=True, color="FFFFFF")
+    for ci, h in enumerate(headers, start=1):
+        cell = ws.cell(1, ci, h)
+        cell.fill = hdr_fill
+        cell.font = hdr_font
+        cell.alignment = Alignment(vertical="center", wrap_text=True)
+    ws.freeze_panes = "A2"
+    for ci in range(1, len(headers) + 1):
+        col_l = get_column_letter(ci)
+        max_len = len(str(headers[ci - 1] or ""))
+        for row in ws.iter_rows(min_row=2, min_col=ci, max_col=ci, values_only=True):
+            v = str(row[0] or "")
+            for seg in v.split("\n"):
+                if len(seg) > max_len:
+                    max_len = len(seg)
+        ws.column_dimensions[col_l].width = min(widths_cap, max(12, max_len + 3))
+
+
+_BUCKET_FILLS = {
+    "ALL_CLEAN": PatternFill(start_color="ECFDF5", end_color="ECFDF5", fill_type="solid"),
+    "EXTRACTOR_FIXED": PatternFill(start_color="D1FAE5", end_color="D1FAE5", fill_type="solid"),
+    "EXTRACTOR_BUG_DEFERRED": PatternFill(start_color="FEE2E2", end_color="FEE2E2", fill_type="solid"),
+    "EXCEL_ERROR": PatternFill(start_color="FEF3C7", end_color="FEF3C7", fill_type="solid"),
+    "PORTAL_MISMATCH": PatternFill(start_color="EDE9FE", end_color="EDE9FE", fill_type="solid"),
+    "GMAIL_CONFLICT": PatternFill(start_color="DBEAFE", end_color="DBEAFE", fill_type="solid"),
+    "NO_MAIL_UID": PatternFill(start_color="F1F5F9", end_color="F1F5F9", fill_type="solid"),
+}
+
+
+def export_audit_report_xlsx(run_id):
+    rid = sanitize_run_id(run_id)
+    st = get_run_status(rid)
+    merged = st["merged_rows"]
+    fs = st["fault_summary"]
+    ins_rows = st["insurer_summary"]
+    sr = st["skipped_report"]
+    total_audited = len(merged)
+    clean_ok = fs.get("ALL_CLEAN", 0) + fs.get("EXTRACTOR_FIXED", 0)
+    clean_pct = round((clean_ok / total_audited) * 100, 1) if total_audited else 0.0
+
+    wb = openpyxl.Workbook()
+
+    # 1. Summary
+    ws_sum = wb.active
+    ws_sum.title = "Summary"
+    ws_sum.append(["Metric", "Value"])
+    for k, v in [
+        ("Run ID", rid),
+        ("Active Excel", st.get("excel_filename") or ""),
+        ("Generated At", datetime.now().strftime("%d/%m/%Y %H:%M:%S")),
+        ("Total Selected", st.get("total_selected", 0)),
+        ("PDFs Ready", st.get("pdfs_ready", 0)),
+        ("Total Audited", total_audited),
+        ("Overall Clean % (Clean + Auto-Fixed)", f"{clean_pct}%"),
+        ("Total Skipped (Excel + MineInsu)", sr.get("total_skipped", 0)),
+    ]:
+        ws_sum.append([k, v])
+    ws_sum.append([])
+    ws_sum.append(["Fault Bucket", "Count"])
+    for b in FAULT_BUCKETS:
+        ws_sum.append([b, fs.get(b, 0)])
+    ws_sum.append([])
+    ws_sum.append([
+        "Insurer", "Total", "All Clean", "Auto-Fixed", "Deferred",
+        "Excel Error", "Portal Mismatch", "Gmail Conflict", "No Mail UID", "Action Needed", "Clean %",
+    ])
+    for ir in ins_rows:
+        ws_sum.append([
+            ir["insurer"], ir["total"], ir["all_clean"], ir["extractor_fixed"], ir["extractor_deferred"],
+            ir["excel_error"], ir["portal_mismatch"], ir["gmail_conflict"], ir["no_mail_uid"],
+            ir["action_needed"], f"{ir['clean_pct']}%",
+        ])
+    _style_xlsx_sheet(ws_sum, ["Metric", "Value"])
+
+    def _populate_policy_sheet(ws, rows, extra_note_for_fixed=False):
+        hdrs = [
+            "Batch", "UID", "Insurer", "Client Name", "Policy No", "Fault Bucket",
+            "Field Diffs (Readable)", "AI Verdict / Fix Summary", "Gmail Subject", "Gmail Link",
+        ]
+        ws.append(hdrs)
+        for ri, r in enumerate(rows, start=2):
+            note = " — ".join(p for p in [r.get("fix_summary", ""), r.get("ai_verdict", "")] if p)
+            if extra_note_for_fixed and r.get("fault_bucket") == "EXTRACTOR_FIXED":
+                prefix = "Verify Excel/Portal — inherited old extractor value"
+                note = f"{prefix} | {note}" if note else prefix
+            ws.append([
+                r.get("batch_id", ""), r.get("uid", ""), r.get("insurer", ""), r.get("client_name", ""),
+                r.get("policy_no", ""), r.get("fault_bucket", ""), _format_diffs_text(r.get("diffs")),
+                note, r.get("gmail_subject", ""), r.get("gmail_link", ""),
+            ])
+            fill = _BUCKET_FILLS.get(r.get("fault_bucket"))
+            if fill:
+                ws.cell(ri, 6).fill = fill
+            ws.cell(ri, 7).alignment = Alignment(wrap_text=True, vertical="top")
+            ws.cell(ri, 8).alignment = Alignment(wrap_text=True, vertical="top")
+        _style_xlsx_sheet(ws, hdrs)
+
+    # 2. Action Required
+    action_buckets = {"EXCEL_ERROR", "PORTAL_MISMATCH", "GMAIL_CONFLICT", "EXTRACTOR_BUG_DEFERRED", "EXTRACTOR_FIXED"}
+    _populate_policy_sheet(wb.create_sheet("Action Required"), [r for r in merged if r["fault_bucket"] in action_buckets], extra_note_for_fixed=True)
+
+    # 3. Extractor Auto-Fixed
+    _populate_policy_sheet(wb.create_sheet("Extractor Auto-Fixed"), [r for r in merged if r["fault_bucket"] == "EXTRACTOR_FIXED"])
+
+    # 4. Skipped & Pending
+    ws_sk = wb.create_sheet("Skipped & Pending")
+    sk_hdrs = ["Stage", "Row/UID", "Client Name", "Policy No", "Insurer", "Exact Reason"]
+    ws_sk.append(sk_hdrs)
+    for r in sr.get("excel_skipped", []):
+        ws_sk.append(["Excel", f"Row {r.get('row_num', '-')}" + (f" / {r['raw_uid']}" if r.get("raw_uid") else ""), r.get("client_name", ""), r.get("policy_no", ""), r.get("ins_com", ""), r.get("reason", "")])
+    for r in sr.get("download_skipped", []):
+        ws_sk.append(["MineInsu", r.get("uid", ""), r.get("client_name", ""), r.get("policy_no", ""), r.get("ins_com", ""), r.get("reason", "")])
+    _style_xlsx_sheet(ws_sk, sk_hdrs)
+
+    # 5. All Audited Policies
+    _populate_policy_sheet(wb.create_sheet("All Audited Policies"), merged)
+
+    buf = io.BytesIO()
+    wb.save(buf)
+    buf.seek(0)
+    return buf, f"AI_Audit_Report_{rid}.xlsx"
+
+
+def export_audit_report_html(run_id):
+    rid = sanitize_run_id(run_id)
+    st = get_run_status(rid)
+    merged = st["merged_rows"]
+    fs = st["fault_summary"]
+    ins_rows = st["insurer_summary"]
+    sr = st["skipped_report"]
+    total_audited = len(merged)
+    clean_ok = fs.get("ALL_CLEAN", 0) + fs.get("EXTRACTOR_FIXED", 0)
+    clean_pct = round((clean_ok / total_audited) * 100, 1) if total_audited else 0.0
+    action_rows = [r for r in merged if r["fault_bucket"] not in ("ALL_CLEAN", "EXTRACTOR_FIXED")]
+    fix_rows = [r for r in merged if r["fault_bucket"] in ("EXTRACTOR_FIXED", "EXTRACTOR_BUG_DEFERRED")]
+    e = html.escape
+
+    ins_trs = "".join(
+        f"<tr><td>{e(r['insurer'])}</td><td>{r['total']}</td><td>{r['all_clean']}</td>"
+        f"<td>{r['extractor_fixed']}</td><td>{r['extractor_deferred']}</td>"
+        f"<td>{r['excel_error']}</td><td>{r['portal_mismatch']}</td>"
+        f"<td>{r['gmail_conflict']}</td><td>{r['no_mail_uid']}</td>"
+        f"<td><b>{r['action_needed']}</b></td><td>{r['clean_pct']}%</td></tr>"
+        for r in ins_rows
+    ) or "<tr><td colspan='11' class='empty'>No audited policies yet.</td></tr>"
+
+    action_trs = "".join(
+        f"<tr><td><code>{e(r['uid'])}</code></td><td>{e(r['insurer'])}</td>"
+        f"<td><b>{e(r['client_name'])}</b><br/><small>{e(r['policy_no'])}</small></td>"
+        f"<td><span class='badge b-{e(r['fault_bucket'])}'>{e(r['fault_bucket'])}</span></td>"
+        f"<td class='pre'>{e(_format_diffs_text(r.get('diffs')))}</td>"
+        f"<td>{e(r.get('fix_summary') or r.get('ai_verdict') or '-')}</td></tr>"
+        for r in action_rows
+    ) or "<tr><td colspan='6' class='empty'>No actionable mismatches!</td></tr>"
+
+    fix_lis = "".join(
+        f"<li><span class='badge b-{e(r['fault_bucket'])}'>{e(r['fault_bucket'])}</span> "
+        f"<code>{e(r['uid'])}</code> ({e(r['insurer'])}) — {e(r.get('fix_summary') or r.get('ai_verdict') or '-')}</li>"
+        for r in fix_rows
+    ) or "<li>No extractor fixes or deferred bugs recorded.</li>"
+
+    skip_trs = "".join(
+        f"<tr><td>Excel</td><td>Row {e(str(r.get('row_num', '-')))}</td><td>{e(r.get('client_name', ''))}</td>"
+        f"<td>{e(r.get('policy_no', ''))}</td><td>{e(r.get('ins_com', ''))}</td><td><code>{e(r.get('reason', ''))}</code></td></tr>"
+        for r in sr.get("excel_skipped", [])
+    ) + "".join(
+        f"<tr><td>MineInsu</td><td><code>{e(r.get('uid', ''))}</code></td><td>{e(r.get('client_name', ''))}</td>"
+        f"<td>{e(r.get('policy_no', ''))}</td><td>{e(r.get('ins_com', ''))}</td><td><code>{e(r.get('reason', ''))}</code></td></tr>"
+        for r in sr.get("download_skipped", [])
+    ) or "<tr><td colspan='6' class='empty'>No skipped rows.</td></tr>"
+
+    doc = f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<title>AI Audit Report — {e(rid)}</title>
+<style>
+  body {{ font-family: system-ui, -apple-system, sans-serif; background:#F8FAFC; color:#0F172A; margin:0; padding:24px; line-height:1.45; }}
+  .hdr {{ display:flex; justify-content:space-between; align-items:center; border-bottom:2px solid #E2E8F0; padding-bottom:12px; margin-bottom:18px; }}
+  .btn {{ padding:7px 14px; border-radius:8px; border:1px solid #4F46E5; background:#4F46E5; color:#fff; font-weight:700; cursor:pointer; }}
+  .kpis {{ display:grid; grid-template-columns:repeat(6, minmax(0,1fr)); gap:10px; margin-bottom:20px; }}
+  .kpi {{ background:#fff; border:1px solid #E2E8F0; border-radius:10px; padding:12px; }}
+  .kpi .lbl {{ font-size:11px; color:#475569; text-transform:uppercase; font-weight:700; }}
+  .kpi .val {{ font-size:22px; font-weight:800; margin-top:4px; }}
+  h2 {{ font-size:16px; margin:22px 0 8px; }}
+  table {{ width:100%; border-collapse:collapse; background:#fff; border:1px solid #E2E8F0; font-size:12px; }}
+  th {{ background:#1E293B; color:#fff; text-align:left; padding:8px; font-size:11px; }}
+  td {{ padding:8px; border-bottom:1px solid #E2E8F0; vertical-align:top; }}
+  .pre {{ white-space:pre-wrap; font-size:11px; }}
+  .empty {{ text-align:center; color:#64748B; padding:16px; }}
+  .badge {{ display:inline-block; padding:2px 7px; border-radius:999px; font-size:10px; font-weight:700; }}
+  .b-ALL_CLEAN,.b-EXTRACTOR_FIXED {{ background:#DCFCE7; color:#166534; }}
+  .b-EXTRACTOR_BUG_DEFERRED {{ background:#FEE2E2; color:#991B1B; }}
+  .b-EXCEL_ERROR {{ background:#FEF3C7; color:#92400E; }}
+  .b-PORTAL_MISMATCH {{ background:#EDE9FE; color:#5B21B6; }}
+  .b-GMAIL_CONFLICT {{ background:#DBEAFE; color:#1E40AF; }}
+  .b-NO_MAIL_UID {{ background:#E2E8F0; color:#334155; }}
+  @media print {{ .no-print {{ display:none; }} body {{ background:#fff; padding:0; }} }}
+</style>
+</head>
+<body>
+  <div class="hdr">
+    <div>
+      <h1 style="margin:0; font-size:22px;">AI Audit Executive Report — {e(rid)}</h1>
+      <div style="font-size:12px; color:#475569;">Excel: {e(st.get('excel_filename') or '-')} &bull; Generated: {e(datetime.now().strftime('%d/%m/%Y %H:%M'))}</div>
+    </div>
+    <button class="btn no-print" onclick="window.print()">🖨️ Print / Save PDF</button>
+  </div>
+  <div class="kpis">
+    <div class="kpi"><div class="lbl">Audited</div><div class="val">{total_audited}</div></div>
+    <div class="kpi"><div class="lbl">Clean %</div><div class="val">{clean_pct}%</div></div>
+    <div class="kpi"><div class="lbl">Auto-Fixed</div><div class="val">{fs.get('EXTRACTOR_FIXED', 0)}</div></div>
+    <div class="kpi"><div class="lbl">Action Needed</div><div class="val">{len(action_rows)}</div></div>
+    <div class="kpi"><div class="lbl">No Mail UID</div><div class="val">{fs.get('NO_MAIL_UID', 0)}</div></div>
+    <div class="kpi"><div class="lbl">Skipped</div><div class="val">{sr.get('total_skipped', 0)}</div></div>
+  </div>
+  <h2>Insurer-Wise Breakdown</h2>
+  <table><thead><tr><th>Insurer</th><th>Total</th><th>Clean</th><th>Auto-Fixed</th><th>Deferred</th><th>Excel Err</th><th>Portal Diff</th><th>Gmail Diff</th><th>No Mail</th><th>Action Needed</th><th>Clean %</th></tr></thead><tbody>{ins_trs}</tbody></table>
+  <h2>Actionable Mismatches ({len(action_rows)})</h2>
+  <table><thead><tr><th>UID</th><th>Insurer</th><th>Client / Policy</th><th>Bucket</th><th>Field Diffs</th><th>Note / Fix</th></tr></thead><tbody>{action_trs}</tbody></table>
+  <h2>Consolidated Extractor Fixes &amp; Deferred Bugs</h2>
+  <ul style="background:#fff; border:1px solid #E2E8F0; border-radius:8px; padding:12px 28px; font-size:12px;">{fix_lis}</ul>
+  <h2>Skipped &amp; Pending Appendix ({sr.get('total_skipped', 0)})</h2>
+  <table><thead><tr><th>Stage</th><th>Row / UID</th><th>Client</th><th>Policy No</th><th>Insurer</th><th>Reason</th></tr></thead><tbody>{skip_trs}</tbody></table>
+</body>
+</html>"""
+    return doc, f"AI_Audit_Report_{rid}.html"
 
 
 def get_run_status(run_id):
@@ -783,6 +1408,8 @@ def get_run_status(run_id):
         "batches": batches,
         "merged_rows": merged_rows,
         "fault_summary": fault_summary,
+        "insurer_summary": _build_insurer_summary(merged_rows),
+        "build_job": get_build_job_status(rid),
         "skipped_report": {
             "excel_skipped": rep["excel_skipped"],
             "download_skipped": rep["download_skipped"],
