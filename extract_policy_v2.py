@@ -1144,14 +1144,14 @@ def get_reg(text):
     if m:
         return re.sub(r'\s+', '', m.group(1)).upper()
 
-    # 4-digit registration: "GJ-01-RS-7453" or "GJ27CM5820" (skip year-date like "GJ 01 HU 2018/10-10-2018")
-    for m in re.finditer(r'\b([A-Z]{2}[-\s]?\d{2}[-\s]?[A-Z]{1,3}[-\s]?\d{4})\b(?!\s*/\s*\d{2}-\d{2}-\d{4})', t_norm):
+    # 4-digit registration: "GJ-01-RS-7453" or "GJ27CM5820" (skip year-date like "GJ 01 HU 2017/28-12-" or "2018/10-10-2018")
+    for m in re.finditer(r'\b([A-Z]{2}[-\s]?\d{2}[-\s]?[A-Z]{1,3}[-\s]?\d{4})\b(?!\s*/\s*\d{2}-\d{2}-)', t_norm):
         return re.sub(r'\s+|-', '', m.group(1)).upper()
 
-    # Wrapped 2-line reg (Liberty "GJ 01 HU ... \n 4605", Shriram "GJ - 01 - DT - ... \n 8206")
-    for m_sr_reg in re.finditer(r'\b([A-Z]{2}\s*[-–]?\s*\d{2}\s*[-–]?\s*[A-Z]{1,3})(\s*[-–])?(?:\s+\d{4}/\d{2}-\d{2}-\d{4})?[^\n]*\n\s*(\d{4})\b', t_norm):
+    # Wrapped 2-line reg (Liberty "GJ 01 HU 2017/28-12- ... \n 4605", Shriram "GJ - 01 - DT - ... \n 8206")
+    for m_sr_reg in re.finditer(r'\b([A-Z]{2}\s*[-–]?\s*\d{2}\s*[-–]?\s*[A-Z]{1,3})(\s*[-–])?(?:\s+\d{4}/\d{2}-\d{2}-(?:\d{4})?)?[^\n]*\n\s*(\d{4})\b', t_norm):
         tail4 = m_sr_reg.group(3)
-        has_prefix = bool(m_sr_reg.group(2)) or bool(re.search(r'\d{4}/\d{2}-\d{2}-\d{4}', m_sr_reg.group(0))) or bool(re.search(r'reg(?:istration)?', t_norm[max(0, m_sr_reg.start() - 30):m_sr_reg.start()], re.I))
+        has_prefix = bool(m_sr_reg.group(2)) or bool(re.search(r'\d{4}/\d{2}-\d{2}-', m_sr_reg.group(0))) or bool(re.search(r'reg(?:istration)?', t_norm[max(0, m_sr_reg.start() - 30):m_sr_reg.start()], re.I))
         if re.match(r'^20\d{2}$', tail4) and not has_prefix:
             continue
         return re.sub(r'[\s\-–]+', '', m_sr_reg.group(1) + tail4).upper()
@@ -1527,7 +1527,13 @@ def get_vehicle(text, company, pages=None):
         if not m_mg_yr:
             m_mg_yr = re.search(r'\b\d{2}/(20[0-2]\d)\b|Vehicle\s+Registration\s+Date\s+\d{2}/\d{2}/(20\d{2})', text, re.IGNORECASE)
         if m_mg_yr and mfg == PENDING:
-            mfg = m_mg_yr.group(1) or (m_mg_yr.group(2) if m_mg_yr.lastindex and m_mg_yr.lastindex >= 2 else None) or PENDING
+            _cand_yr = m_mg_yr.group(1) or (m_mg_yr.group(2) if m_mg_yr.lastindex and m_mg_yr.lastindex >= 2 else None) or PENDING
+            # Avoid picking current policy year (e.g. 2026) when an earlier valid mfg year appears in vehicle block
+            if _cand_yr == '2026':
+                _earlier = [y for y in re.findall(r'\b(199\d|20[01]\d|202[0-5])\b', text[:2500])]
+                if _earlier:
+                    _cand_yr = _earlier[0]
+            mfg = _cand_yr
         if fuel == BLANK and re.search(r'\b(?:CRDI|TDI|DDI|DIESEL)\b', f"{model} {text[:2500]}", re.IGNORECASE):
             fuel = 'Diesel'
 
@@ -2227,9 +2233,14 @@ def get_vehicle(text, company, pages=None):
     make = _clean_mm(make)
     model = _clean_mm(model, allow_numeric=('sbi' in comp_lower))
     if 'digit' in comp_lower and model == PENDING:
-        m_dg_md = re.search(r'Model/Vehicle\s*Variant[^\n]*\n\s*([A-Z0-9][A-Z0-9\s/\.\-]{2,35}?)(?:\s{2,}|CNG|$)', text, re.IGNORECASE)
+        m_dg_md = re.search(r'Model/Vehicle\s*Variant[^\n]*\n\s*([A-Z0-9][A-Z0-9\s/\.\-]{2,35}?)(?:\s{2,}|CNG|\n|$)', text, re.IGNORECASE)
         if m_dg_md:
-            model = _clean_mm(m_dg_md.group(1))
+            _dg_cand = re.sub(r'\b(?:BS[\s\-]?VI|BS[\s\-]?IV|BS[\s\-]?6|BS[\s\-]?4)\b', ' ', m_dg_md.group(1), flags=re.I)
+            model = _clean_mm(_dg_cand)
+    if 'digit' in comp_lower and cc == PENDING:
+        m_dg_kw = re.search(r'\b(?:CC\s*/\s*KW|KW)\s*[:\-]?\s*(\d{2,4})\b', text, re.IGNORECASE)
+        if m_dg_kw:
+            cc = m_dg_kw.group(1)
     # Strip "THMARUTI SUZUKI" -> "MARUTI SUZUKI"
     if make.startswith("TH") and make[2:].strip().upper() in ("MARUTI", "MARUTI SUZUKI", "HYUNDAI", "TATA", "HONDA"):
         make = make[2:].strip()
@@ -2240,8 +2251,8 @@ def get_vehicle(text, company, pages=None):
         make_u = make.upper()
         if re.match(r'^M\s*&\s*M$', make_u.strip()):
             make = "MAHINDRA"
-        elif re.search(r'\bHERO\s+[A-Z]\s+HONDA(?:\s+[A-Z])?\b', make_u):
-            make = "HERO HONDA"
+        elif re.search(r'\bHERO\s+(?:[A-Z]\s+)?HONDA(?:\s+[A-Z])?\b', make_u):
+            make = "HERO MOTOCORP"
         elif re.match(r'^HONDA\s+MOTORCYCLE\b', make_u):
             make = "HONDA"
         elif re.match(r'^HONDA\s+[A-Z]$', make_u):
