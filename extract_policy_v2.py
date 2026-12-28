@@ -800,6 +800,21 @@ def get_expiry(text, company, start_date=None, pages=None):
             d = _valid_exp(hit)
             if d: return d
 
+    if 'bajaj' in (company or '').lower():
+        b_clean = "\n".join(
+            ln for ln in clean.splitlines()
+            if not re.search(r'previous\s+policy|prev\.?\s+policy|expiring', ln, re.IGNORECASE)
+        )
+        for bpat in [
+            r'Period\s+of\s+Insurance[^\n]{0,80}?Expiry\s+Date\s*:?\s*(\d{2}/\d{2}/\d{4}|\d{1,2}-[A-Za-z]{3}-\d{4})',
+            r'\bExpiry\s+Date\s*:?\s*(\d{2}/\d{2}/\d{4}|\d{1,2}-[A-Za-z]{3}-\d{4})',
+        ]:
+            m_be = re.search(bpat, b_clean, re.IGNORECASE)
+            if m_be:
+                d = _valid_exp(m_be.group(1))
+                if d:
+                    return d
+
     # Bajaj / ICICI / Universal Sompo / SBI / Chola explicit To / End / Expiry
     for pat in [
         r'Period\s+of\s+Insurance\s*(?:-\s*Own\s+Damage)?\s*:?\s*(?:From\s+.*?)?\bTo\b\s*:?\s*(?:\d{1,2}:\d{2}(?::\d{2})?\s*(?:Hrs|hrs|hours|Midnight)?\s*(?:of|on)?\s*|Midnight\s+(?:of|on)\s+)?(\d{1,2}[-/][A-Za-z]{3,4}[-/]\d{2,4}|\d{1,2}[-/]\d{1,2}[-/]\d{4}|[A-Za-z]{3,4}\s+\d{1,2},\s+\d{4})',
@@ -2911,6 +2926,9 @@ def get_sub_product(text, company, od, tp, model="", cc=""):
 
     if 'sankat mochan' in low or 'sankatmochan' in low:
         return "Health - PA - Sanket Mochan", "Health"
+
+    if 'global personal guard' in low or 'premium personal guard' in low:
+        return "Health - PA - GPG / PPG", "Health"
 
     # ── SME detection ─────────────────────────────────────────────────────
     if re.search(r"transcript\s+of\s+proposal\s+for\s+shopkeeper|shopkeeper'?s?\s+policy\b", low):
