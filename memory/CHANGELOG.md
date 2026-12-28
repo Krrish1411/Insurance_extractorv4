@@ -2,6 +2,10 @@
 
 *(Keep only the latest 10 entries; newest at top.)*
 
+## 2026-12-28 (9) — Upgrade: Per-Run Audit Excel A-to-Z, Pending-Policy Split & Skip Report Button
+- **Per-Run Excel Picker (`core/ai_audit_engine.py`, `routes/ai_audit_routes.py`):** Added `_run_excel_path()`, `resolve_run_excel_path()`, `save_run_excel()`, and `POST /api/ai-audit/upload-excel`; wired queue & batch builder to use the uploaded run workbook automatically.
+- **Extension Skip Split & UI (`extension/mineinsu_content.js`, `extension/background.js`, `templates/audit.html`, `static/js/audit_dashboard.js`):** Split `NO_PDF_UPLOADED_PENDING_POLICY` (amber badge, excluded from Retry copy) vs `UID_ROW_NOT_FOUND_ON_PORTAL` (red badge), added `All UIDs in Audit Excel (A-to-Z)` default mode selector, added `⚠️ Skip Report` button opening `/audit#skipped-panel` (auto-expands), and added `📂 Upload Audit Excel (.xlsx)` in Step 1.
+
 ## 2026-12-28 (8) — Hotfix: Exact Skip Tracker & Missing-Row Report (`/audit`)
 - **Backend Skip Report (`core/ai_audit_engine.py`, `routes/ai_audit_routes.py`):** Tracked `BLANK_UNIQUE_ID`, `NON_NUMERIC_UNIQUE_ID`, and `DUPLICATE_UNIQUE_ID` rows in `_load_excel_rows_minimal(..., return_skipped=True)` plus `out_of_range_count`, persisted `skipped_report.json`, added `record_download_skip()` + `POST /api/ai-audit/log-skip`, auto-cleared UIDs on successful retry in `register_audit_pdf()`, and exposed `skipped_report` in `get_run_status()`.
 - **Extension & Dashboard (`extension/background.js`, `extension/mineinsu_content.js`, `templates/audit.html`, `static/js/audit_dashboard.js`):** Logged all 3 MineInsu audit skip paths via `AI_AUDIT_LOG_SKIP`, and added a collapsible XSS-safe Skipped / Missing Rows table with 1-click **Copy Skipped Download UIDs (for Retry)**.
@@ -41,10 +45,3 @@
 - **Package `IDV = 0` Warning (`core/validator.py`):** Added yellow warning (`"Package policy has IDV = 0 — please verify IDV"`) for Motor/CV/SME Package & Bundled policies when `IDV = 0`, while keeping blank Motor IDV as Error and `SA TP` `IDV = 0` clean.
 - **Renewal Quote Mode & Manual Unique ID (`core/mis_builder.py`, `core/excel_writer.py`, `routes/case_routes.py`, `routes/excel_routes.py`, `static/js/card_renderer.js`, `static/js/api.js`):** Added `📝 Quote Mode` (keeps Excel `Col AJ` Expiry & `Col AK` Policy No blank while allowing temp Portal values) and inline `Manual UID...` + `Save UID` button on cards (auto-upserts Master Excel row via `row_num` → `Unique ID` → `Policy No` with zero duplicates, and immediately feeds Gmail `Batch IDs` & `Insert Unique ID`).
 - **Verification:** `SYNTAX_OK`, `INTERCONNECTIVITY_QUOTE_UID_ALL_PASS`, `test_system.py` (11/11 PASS), `test_accuracy.py` (12/12 PASS), **`CACHED_PDFS_CHECKED=122 | DIFF_COUNT=0`**.
-
-## 2026-12-22 — Surgical Non-Rule Fixes, Day-End Verifier UI & `dec15_plus` Benchmark
-- **Excel Lock & Atomic Save (`core/excel_writer.py`):** Wrapped `append_or_update_case()`, `sync_cases()`, and `update_unique_id()` in `with self._file_lock:`, switched `_atomic_save()` to PID+TID unique temp filenames, and wired `log_error()`.
-- **GST Multiplier & Error Logger (`extract_policy_v2.py`, `core/session_manager.py`):** Wired `_detect_gst_multiplier(text)` into `reconcile_premiums()` fallbacks (preserving Health & Zuno/Liberty guards) and wired `log_error()` into operational error handlers.
-- **3-Way Day-End Verifier UI (`core/day_end_verifier.py`, `routes/excel_routes.py`, `templates/index.html`, `static/js/modals.js`, `extension/gmail/audit.js`):** Added 2-row banner skipping in `parse_html_xls()`, Unique ID-first join (excluding `Policy Type` from Policy No), Total/Net/OD/TP/Expiry Date diffs, `POST /api/day-end-verify` & `/api/day-end/gmail-audit`, Workstation modal, and Gmail `"Send Missing UIDs to Workstation"` button.
-- **Dec 15+ Benchmark Runner (`core/benchmark_engine.py`, `routes/benchmark_routes.py`, `extension/mineinsu_content.js`):** Added `load_dec15_benchmark_queue()`, `find_ground_truth_by_uid()`, `mode="dec15_plus"`, and the `Phase 4: Dec 15+ New IRDAI Format (140 Rows)` dropdown option.
-- **Verification:** `ALL_SYNTAX_OK`, `SURGICAL_UNIT_CHECKS_ALL_PASS`, `test_system.py` (11/11 PASS), `test_accuracy.py` (12/12 PASS), **`CACHED_PDFS_CHECKED=122 | DIFF_COUNT=0` (`ZERO_DIFF_GATE_PASSED`)**.

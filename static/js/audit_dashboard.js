@@ -224,24 +224,42 @@
     });
   }
 
+  function _reasonBadgeHtml(reason) {
+    const r = String(reason || "UNKNOWN");
+    if (r === "NO_PDF_UPLOADED_PENDING_POLICY") {
+      return `<span class="badge b-warn" title="Policy row exists on MineInsu with no PDF uploaded yet">Pending Policy — No PDF</span>`;
+    }
+    if (r === "UID_ROW_NOT_FOUND_ON_PORTAL") {
+      return `<span class="badge b-err">${escHtml(r)}</span>`;
+    }
+    return `<code>${escHtml(r)}</code>`;
+  }
+
   function renderSkippedPanel() {
     const rep = currentStatus?.skipped_report || { excel_skipped: [], download_skipped: [], total_skipped: 0 };
     const exList = Array.isArray(rep.excel_skipped) ? rep.excel_skipped : [];
     const dlList = Array.isArray(rep.download_skipped) ? rep.download_skipped : [];
+    const pendingList = dlList.filter((r) => String(r.reason || "") === "NO_PDF_UPLOADED_PENDING_POLICY");
+    const retryList = dlList.filter((r) => String(r.reason || "") !== "NO_PDF_UPLOADED_PENDING_POLICY");
     const total = exList.length + dlList.length;
 
     const lbl = document.getElementById("skipped-summary-label");
-    if (lbl) lbl.textContent = `⚠️ Skipped / Missing Rows: ${total} (Excel: ${exList.length} · MineInsu Download: ${dlList.length})`;
+    if (lbl) {
+      const pendNote = pendingList.length > 0 ? ` · Pending No-PDF: ${pendingList.length}` : "";
+      lbl.textContent = `⚠️ Skipped / Missing Rows: ${total} (Excel: ${exList.length} · MineInsu Download: ${dlList.length}${pendNote})`;
+    }
     const chev = document.getElementById("skipped-chevron");
     if (chev) chev.textContent = skippedExpanded ? "▾" : "▸";
     const body = document.getElementById("skipped-panel-body");
     if (body) body.style.display = skippedExpanded ? "block" : "none";
     const copyBtn = document.getElementById("btn-copy-skipped-uids");
     if (copyBtn) {
-      copyBtn.disabled = dlList.length === 0;
-      copyBtn.textContent = dlList.length > 0
-        ? `📋 Copy Skipped Download UIDs (${dlList.length})`
-        : "📋 Copy Skipped Download UIDs (for Retry)";
+      copyBtn.disabled = retryList.length === 0;
+      copyBtn.textContent = retryList.length > 0
+        ? `📋 Copy Skipped Download UIDs (${retryList.length})`
+        : (pendingList.length > 0
+          ? `📋 Retry UIDs: 0 (${pendingList.length} Pending No-PDF)`
+          : "📋 Copy Skipped Download UIDs (for Retry)");
     }
 
     const tbody = document.getElementById("skipped-tbody");
@@ -257,7 +275,7 @@
         <td>${escHtml(r.client_name || "-")}</td>
         <td><code>${escHtml(r.policy_no || "-")}</code></td>
         <td>${escHtml(r.ins_com || "-")}</td>
-        <td><code>${escHtml(r.reason || "UNKNOWN")}</code></td>
+        <td>${_reasonBadgeHtml(r.reason)}</td>
       </tr>`);
     const dlRows = dlList.map((r) => `
       <tr>
@@ -266,7 +284,7 @@
         <td>${escHtml(r.client_name || "-")}</td>
         <td><code>${escHtml(r.policy_no || "-")}</code></td>
         <td>${escHtml(r.ins_com || "-")}</td>
-        <td><code>${escHtml(r.reason || "UNKNOWN")}</code></td>
+        <td>${_reasonBadgeHtml(r.reason)}</td>
       </tr>`);
     tbody.innerHTML = exRows.concat(dlRows).join("");
   }
@@ -274,6 +292,12 @@
   function renderStatus() {
     const st = currentStatus || {};
     document.getElementById("metric-pdfs").textContent = `${st.pdfs_ready || 0} / ${st.total_selected || 0} PDFs Ready`;
+    const exEl = document.getElementById("audit-excel-status");
+    if (exEl) {
+      exEl.textContent = st.excel_filename
+        ? `Active Excel: ${st.excel_filename} (${st.total_selected || 0} A-to-Z UIDs)`
+        : "Active Excel: default workbook.";
+    }
     document.getElementById("metric-gmail").textContent = `Gmail Index: ${st.gmail_synced_count || 0} UIDs Synced`;
     const pEl = document.getElementById("portal-status");
     if (pEl) {
@@ -351,13 +375,30 @@
     });
     document.getElementById("btn-copy-skipped-uids")?.addEventListener("click", async () => {
       const dlList = currentStatus?.skipped_report?.download_skipped || [];
-      const csv = dlList.map((r) => String(r.uid || "").trim()).filter(Boolean).join(",");
+      const retryList = dlList.filter((r) => String(r.reason || "") !== "NO_PDF_UPLOADED_PENDING_POLICY");
+      const csv = retryList.map((r) => String(r.uid || "").trim()).filter(Boolean).join(",");
       if (!csv) return;
       try {
         await copyText(csv);
-        showBanner(`Copied ${dlList.length} skipped download UID(s) — paste into MineInsu 'Optional UIDs' to retry!`);
+        showBanner(`Copied ${retryList.length} retryable download UID(s) (Pending No-PDF excluded) — paste into MineInsu 'Optional UIDs'!`);
       } catch (err) {
         showBanner(`Could not copy UIDs: ${err.message}`, true);
+      }
+    });
+    document.getElementById("audit-excel-input")?.addEventListener("change", async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      const fd = new FormData();
+      fd.append("run_id", currentRunId);
+      fd.append("file", file);
+      try {
+        const res = await apiJson("/api/ai-audit/upload-excel", { method: "POST", body: fd });
+        showBanner(`Uploaded ${res.excel_filename}: ${res.valid_uids} valid A-to-Z UID(s) (${res.excel_skipped_count} Excel skips).`);
+        await loadRuns(currentRunId);
+      } catch (err) {
+        showBanner(`Excel upload failed: ${err.message}`, true);
+      } finally {
+        e.target.value = "";
       }
     });
     document.getElementById("btn-refresh-results")?.addEventListener("click", async () => {
@@ -425,6 +466,17 @@
       }
     });
 
+    if (window.location.hash === "#skipped-panel") {
+      skippedExpanded = true;
+      setTimeout(() => document.getElementById("skipped-panel")?.scrollIntoView({ behavior: "smooth", block: "start" }), 250);
+    }
+    window.addEventListener("hashchange", () => {
+      if (window.location.hash === "#skipped-panel") {
+        skippedExpanded = true;
+        renderSkippedPanel();
+        document.getElementById("skipped-panel")?.scrollIntoView({ behavior: "smooth", block: "start" });
+      }
+    });
     loadRuns();
   }
 

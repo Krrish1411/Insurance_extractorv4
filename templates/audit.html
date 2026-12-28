@@ -175,7 +175,13 @@
         <button type="button" class="btn btn-sm" id="btn-reload-runs">🔄</button>
       </div>
       <div class="metric" id="metric-pdfs">0 / 0 PDFs Ready</div>
-      <div style="font-size:0.78rem; color:var(--muted);">Download UID ranges from the MineInsu extension's <b>AI Audit Suite</b> tab.</div>
+      <div class="row">
+        <label class="btn btn-sm" style="cursor:pointer;">
+          📂 Upload Audit Excel (.xlsx)
+          <input type="file" id="audit-excel-input" accept=".xlsx" style="display:none;" />
+        </label>
+      </div>
+      <div id="audit-excel-status" style="font-size:0.78rem; color:var(--muted);">Active Excel: default workbook.</div>
     </div>
 
     <div class="card">
@@ -210,7 +216,7 @@
   </section>
 
   <!-- Skipped & Missing Rows Panel -->
-  <section class="card" id="skipped-card" style="gap:10px;">
+  <section class="card" id="skipped-panel" style="gap:10px;">
     <div class="row" style="justify-content:space-between;">
       <button type="button" class="btn btn-sm" id="btn-toggle-skipped" style="border-color:var(--warn-bd); background:var(--warn-bg); color:var(--warn-text);">
         <span id="skipped-summary-label">⚠️ Skipped / Missing Rows: 0 (Excel: 0 · MineInsu Download: 0)</span>

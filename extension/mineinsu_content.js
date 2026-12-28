@@ -46,6 +46,7 @@
   const _defaultAuditRunId = `${_nowDt.getFullYear()}-${String(_nowDt.getMonth() + 1).padStart(2, "0")}`;
   let labActiveTab = "AUDIT"; // "AUDIT" | "BENCHMARK"
   let auditRunId = _defaultAuditRunId;
+  let auditRangeMode = "ALL"; // "ALL" | "RANGE"
   let auditMinUid = "";
   let auditMaxUid = "";
   let auditUidList = "";
@@ -2854,13 +2855,19 @@
         if (!rowHit || !rowHit.dlBtn) {
           benchmarkProgress.skipped++;
           benchmarkProgress.done++;
-          benchmarkProgress.lastNote = `Skipped ${uid}: row/DOWNLOAD icon not found.`;
+          const skipReason = (rowHit && !rowHit.dlBtn)
+            ? "NO_PDF_UPLOADED_PENDING_POLICY"
+            : "UID_ROW_NOT_FOUND_ON_PORTAL";
+          const skipMsg = (rowHit && !rowHit.dlBtn)
+            ? `Skipped ${uid}: Pending policy (no PDF uploaded on portal).`
+            : `Skipped ${uid}: UID row not found on MineInsu.`;
+          benchmarkProgress.lastNote = skipMsg;
           if (isAudit) {
             safeSendMessage({
               type: "AI_AUDIT_LOG_SKIP",
               run_id: targetRunId,
               unique_id: uid,
-              reason: "ROW_OR_DOWNLOAD_ICON_NOT_FOUND",
+              reason: skipReason,
               client_name: item.client_name || "",
               policy_no: item.policy_no || "",
               ins_com: item.ins_com || ""
@@ -3102,12 +3109,13 @@
         ? auditUidList.split(/[\s,;]+/).map((s) => s.trim()).filter(Boolean)
         : undefined;
       const qResp = await new Promise((resolve) => {
+        const useRange = auditRangeMode === "RANGE";
         safeSendMessage(
           {
             type: "AUDIT_GET_QUEUE",
             run_id: cleanRunId,
-            min_uid: auditMinUid ? parseInt(auditMinUid, 10) : undefined,
-            max_uid: auditMaxUid ? parseInt(auditMaxUid, 10) : undefined,
+            min_uid: useRange && auditMinUid ? parseInt(auditMinUid, 10) : undefined,
+            max_uid: useRange && auditMaxUid ? parseInt(auditMaxUid, 10) : undefined,
             uid_list: uidTokens,
             batch_size: auditBatchSize,
             skip_downloaded: true
@@ -3204,16 +3212,25 @@
                 <label style="font-size:10px; color:#cbd5e1; white-space:nowrap;">Run ID:</label>
                 <input id="ins-audit-run-id" type="text" value="${escHtml(auditRunId)}" placeholder="2026-12" ${benchmarkRunning ? "disabled" : ""} style="flex:1; padding:3px 5px; font-size:11px; border-radius:4px; border:1px solid #475569; background:#0f172a; color:#f8fafc;" />
               </div>
-              <div style="display:flex; gap:4px;">
-                <input id="ins-audit-min" type="number" placeholder="Min UID" value="${escHtml(auditMinUid)}" ${benchmarkRunning ? "disabled" : ""} style="width:50%; padding:3px 5px; font-size:11px; border-radius:4px; border:1px solid #475569; background:#0f172a; color:#f8fafc;" />
-                <input id="ins-audit-max" type="number" placeholder="Max UID" value="${escHtml(auditMaxUid)}" ${benchmarkRunning ? "disabled" : ""} style="width:50%; padding:3px 5px; font-size:11px; border-radius:4px; border:1px solid #475569; background:#0f172a; color:#f8fafc;" />
-              </div>
+              <select id="ins-audit-range-mode" class="ins-case-select" style="font-size:10.5px;" ${benchmarkRunning ? "disabled" : ""}>
+                <option value="ALL" ${auditRangeMode !== "RANGE" ? "selected" : ""}>All UIDs in Audit Excel (A-to-Z)</option>
+                <option value="RANGE" ${auditRangeMode === "RANGE" ? "selected" : ""}>Custom Min–Max UID Range</option>
+              </select>
+              ${
+                auditRangeMode === "RANGE"
+                  ? `<div style="display:flex; gap:4px;">
+                       <input id="ins-audit-min" type="number" placeholder="Min UID" value="${escHtml(auditMinUid)}" ${benchmarkRunning ? "disabled" : ""} style="width:50%; padding:3px 5px; font-size:11px; border-radius:4px; border:1px solid #475569; background:#0f172a; color:#f8fafc;" />
+                       <input id="ins-audit-max" type="number" placeholder="Max UID" value="${escHtml(auditMaxUid)}" ${benchmarkRunning ? "disabled" : ""} style="width:50%; padding:3px 5px; font-size:11px; border-radius:4px; border:1px solid #475569; background:#0f172a; color:#f8fafc;" />
+                     </div>`
+                  : ""
+              }
               <input id="ins-audit-uids" type="text" placeholder="Optional UIDs (comma-separated)" value="${escHtml(auditUidList)}" ${benchmarkRunning ? "disabled" : ""} style="width:100%; box-sizing:border-box; padding:3px 5px; font-size:10px; border-radius:4px; border:1px solid #475569; background:#0f172a; color:#f8fafc;" />
               <div style="font-size:9.5px; color:#a5b4fc;">Auto-split: <b>${auditBatchSize} policies/batch</b> for Fix-As-You-Go AI review${auditBatchCount ? ` (${auditBatchCount} batches)` : ""}</div>
               <div style="display:flex; gap:5px; flex-wrap:wrap;">
                 <button type="button" class="ins-ext-btn sm" id="ins-audit-start" ${benchmarkRunning ? "disabled" : ""}>▶ Download Audit PDFs</button>
                 <button type="button" class="ins-ext-btn gray sm" id="ins-audit-stop" ${!benchmarkRunning ? "disabled" : ""}>⏹ Stop</button>
                 <button type="button" class="ins-ext-btn amber sm" id="ins-audit-open">📊 Open AI Audit (:5052/audit)</button>
+                <button type="button" class="ins-ext-btn gray sm" id="ins-audit-skip-report">⚠️ Skip Report</button>
               </div>
               <div id="ins-audit-progress" style="font-size:10px; color:#e2e8f0; line-height:1.35;">
                 Done <b>${p.done}/${p.total}</b> (cached: ${p.cached}) &bull; <span style="color:#34d399;">Saved ${p.passed}</span> &bull; <span style="color:#f59e0b;">Skip ${p.skipped}</span>
@@ -3272,6 +3289,13 @@
 
     const aRunEl = document.getElementById("ins-audit-run-id");
     if (aRunEl) aRunEl.oninput = (e) => { auditRunId = e.target.value; };
+    const aModeEl = document.getElementById("ins-audit-range-mode");
+    if (aModeEl) {
+      aModeEl.onchange = (e) => {
+        auditRangeMode = e.target.value;
+        renderPanelBody();
+      };
+    }
     const aMinEl = document.getElementById("ins-audit-min");
     if (aMinEl) aMinEl.oninput = (e) => { auditMinUid = e.target.value; };
     const aMaxEl = document.getElementById("ins-audit-max");
@@ -3286,6 +3310,9 @@
     });
     document.getElementById("ins-audit-open")?.addEventListener("click", () => {
       safeSendMessage({ type: "OPEN_AI_AUDIT" });
+    });
+    document.getElementById("ins-audit-skip-report")?.addEventListener("click", () => {
+      safeSendMessage({ type: "OPEN_AI_AUDIT", hash: "#skipped-panel" });
     });
 
     const modeSel = document.getElementById("ins-bench-mode");

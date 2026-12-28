@@ -75,6 +75,50 @@ def _config_path(run_id):
     return os.path.join(_run_dir(run_id), "config.json")
 
 
+def _run_excel_path(run_id):
+    return os.path.join(_run_dir(run_id), "audit_excel.xlsx")
+
+
+def resolve_run_excel_path(run_id, explicit_path=None):
+    """Return explicit_path if valid, else per-run audit_excel.xlsx, else default workbook."""
+    if explicit_path and os.path.isfile(explicit_path):
+        return explicit_path
+    run_xlsx = _run_excel_path(run_id)
+    if os.path.isfile(run_xlsx):
+        return run_xlsx
+    return resolve_default_excel_path()
+
+
+def save_run_excel(run_id, file_path, filename=""):
+    """Copy an uploaded .xlsx into data/ai_audit/<run_id>/audit_excel.xlsx and index A-to-Z UIDs."""
+    rid = sanitize_run_id(run_id)
+    if not file_path or not os.path.isfile(file_path):
+        raise FileNotFoundError(f"Excel file not found: {file_path}")
+    dest = _run_excel_path(rid)
+    os.makedirs(os.path.dirname(dest), exist_ok=True)
+    if os.path.realpath(file_path) != os.path.realpath(dest):
+        shutil.copy2(file_path, dest)
+    rows, excel_skipped = _load_excel_rows_minimal(dest, return_skipped=True)
+    clean_name = os.path.basename(filename or file_path)
+    cfg = _load_json(_config_path(rid), {})
+    cfg.update({
+        "excel_filename": clean_name,
+        "total_selected": len(rows),
+        "excel_skipped_count": len(excel_skipped),
+    })
+    save_run_config(rid, cfg)
+    rep = _load_skipped_report(rid)
+    rep["excel_skipped"] = excel_skipped
+    _save_json_atomic(_skipped_report_path(rid), rep)
+    return {
+        "ok": True,
+        "run_id": rid,
+        "excel_filename": clean_name,
+        "valid_uids": len(rows),
+        "excel_skipped_count": len(excel_skipped),
+    }
+
+
 def _skipped_report_path(run_id):
     return os.path.join(_run_dir(run_id), "skipped_report.json")
 
@@ -129,7 +173,8 @@ def _save_json_atomic(path, payload):
 
 def save_run_config(run_id, config):
     rid = sanitize_run_id(run_id)
-    payload = dict(config or {})
+    payload = _load_json(_config_path(rid), {})
+    payload.update(dict(config or {}))
     payload["run_id"] = rid
     payload["updated_at"] = datetime.now().isoformat()
     _save_json_atomic(_config_path(rid), payload)
@@ -292,7 +337,8 @@ def build_audit_queue(
     explicit_set = set(explicit_uids) if explicit_uids else None
     min_i, max_i = _parse_opt_int(min_uid), _parse_opt_int(max_uid)
 
-    all_rows, excel_skipped = _load_excel_rows_minimal(excel_path, return_skipped=True)
+    resolved_excel = resolve_run_excel_path(rid, excel_path)
+    all_rows, excel_skipped = _load_excel_rows_minimal(resolved_excel, return_skipped=True)
     selected = []
     out_of_range_count = 0
     for row in all_rows:
@@ -535,8 +581,9 @@ def build_ai_audit_batches(run_id, batch_size=DEFAULT_BATCH_SIZE, only_pending=F
     rid = sanitize_run_id(run_id)
     cfg = _load_json(_config_path(rid), {})
     bsize = clamp_batch_size(batch_size or cfg.get("batch_size") or DEFAULT_BATCH_SIZE)
+    resolved_excel = resolve_run_excel_path(rid, excel_path)
     q = build_audit_queue(
-        excel_path=excel_path,
+        excel_path=resolved_excel,
         min_uid=cfg.get("min_uid"),
         max_uid=cfg.get("max_uid"),
         uid_list=cfg.get("uid_list"),
@@ -726,6 +773,7 @@ def get_run_status(run_id):
     return {
         "run_id": rid,
         "exists": os.path.isdir(rdir),
+        "excel_filename": str(cfg.get("excel_filename") or (os.path.basename(resolve_default_excel_path()) if resolve_default_excel_path() else "")),
         "pdfs_ready": len(manifest),
         "total_selected": int(cfg.get("total_selected") or 0),
         "batch_size": clamp_batch_size(cfg.get("batch_size")),

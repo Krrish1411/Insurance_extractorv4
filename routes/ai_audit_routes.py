@@ -31,6 +31,33 @@ def api_ai_audit_gmail_sync():
         return jsonify({"ok": False, "error": str(exc)}), 500
 
 
+@ai_audit_bp.route("/api/ai-audit/upload-excel", methods=["POST"])
+def api_ai_audit_upload_excel():
+    tmp_path = None
+    try:
+        run_id = audit_eng.sanitize_run_id(request.form.get("run_id") or request.args.get("run_id"))
+        fobj = request.files.get("file") or request.files.get("excel")
+        if not fobj or not fobj.filename:
+            return jsonify({"ok": False, "error": "Please choose an .xlsx file"}), 400
+        ext = os.path.splitext(fobj.filename)[1].lower()
+        if ext != ".xlsx":
+            return jsonify({"ok": False, "error": "Only .xlsx Excel workbooks are supported"}), 400
+        fd, tmp_path = tempfile.mkstemp(suffix=".xlsx")
+        os.close(fd)
+        fobj.save(tmp_path)
+        info = audit_eng.save_run_excel(run_id, tmp_path, filename=fobj.filename)
+        return jsonify(info)
+    except Exception as exc:
+        traceback.print_exc()
+        return jsonify({"ok": False, "error": str(exc)}), 500
+    finally:
+        if tmp_path and os.path.exists(tmp_path):
+            try:
+                os.unlink(tmp_path)
+            except OSError:
+                pass
+
+
 @ai_audit_bp.route("/api/ai-audit/upload-portal-xls", methods=["POST"])
 def api_ai_audit_upload_portal_xls():
     tmp_path = None

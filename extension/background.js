@@ -584,12 +584,13 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       }
 
       if (msg.type === "OPEN_AI_AUDIT") {
-        const auditUrl = `${WORKSTATION_BASE}/audit`;
+        const hashPart = typeof msg.hash === "string" && msg.hash.startsWith("#") ? msg.hash : "";
+        const auditUrl = `${WORKSTATION_BASE}/audit${hashPart}`;
         const existingTabs = await chrome.tabs.query({ url: [`${WORKSTATION_BASE}/audit*`] });
         if (existingTabs && existingTabs.length > 0) {
           const target = existingTabs[existingTabs.length - 1];
           await chrome.windows.update(target.windowId, { focused: true }).catch(() => {});
-          await chrome.tabs.update(target.id, { active: true });
+          await chrome.tabs.update(target.id, { active: true, url: auditUrl });
         } else {
           await chrome.tabs.create({ url: auditUrl });
         }
