@@ -41,14 +41,31 @@
   };
   let pendingBenchmarkWait = null;
 
+  // AI Audit Suite UI state (kept separate from Regression Benchmark Lab)
+  const _nowDt = new Date();
+  const _defaultAuditRunId = `${_nowDt.getFullYear()}-${String(_nowDt.getMonth() + 1).padStart(2, "0")}`;
+  let labActiveTab = "AUDIT"; // "AUDIT" | "BENCHMARK"
+  let auditRunId = _defaultAuditRunId;
+  let auditMinUid = "";
+  let auditMaxUid = "";
+  let auditUidList = "";
+  let auditBatchSize = 12;
+  let auditBatchCount = 0;
+
   try {
     chrome.runtime.onMessage.addListener((msg) => {
       if (!msg || !pendingBenchmarkWait) return;
-      if (msg.type === "BENCHMARK_FILE_INGESTED" && String(msg.unique_id) === String(pendingBenchmarkWait.uid)) {
+      if (
+        (msg.type === "BENCHMARK_FILE_INGESTED" || msg.type === "AUDIT_FILE_INGESTED") &&
+        String(msg.unique_id) === String(pendingBenchmarkWait.uid)
+      ) {
         const resolveFn = pendingBenchmarkWait.resolve;
         pendingBenchmarkWait = null;
         resolveFn({ ok: true, data: msg.data });
-      } else if (msg.type === "BENCHMARK_FILE_ERROR" && String(msg.unique_id) === String(pendingBenchmarkWait.uid)) {
+      } else if (
+        (msg.type === "BENCHMARK_FILE_ERROR" || msg.type === "AUDIT_FILE_ERROR") &&
+        String(msg.unique_id) === String(pendingBenchmarkWait.uid)
+      ) {
         const resolveFn = pendingBenchmarkWait.resolve;
         pendingBenchmarkWait = null;
         resolveFn({ ok: false, error: msg.error || "Ingest error" });
@@ -2666,7 +2683,7 @@
     return null;
   }
 
-  function waitForBenchmarkFile(uid, timeoutMs = 25000, startedAt = Date.now() - 1000) {
+  function waitForBenchmarkFile(uid, timeoutMs = 25000, startedAt = Date.now() - 1000, storageKey = "lastBenchmarkIngest") {
     return new Promise((resolve) => {
       let settled = false;
       const finish = (res) => {
@@ -2680,8 +2697,8 @@
       const timer = setTimeout(() => finish({ ok: false, error: "Download timeout (25s)" }), timeoutMs);
       const poller = setInterval(async () => {
         try {
-          const st = await chrome.storage.local.get(["lastBenchmarkIngest"]);
-          const rec = st.lastBenchmarkIngest;
+          const st = await chrome.storage.local.get([storageKey]);
+          const rec = st[storageKey];
           if (rec && String(rec.unique_id) === String(uid) && rec.ts >= startedAt) {
             finish(rec.ok ? { ok: true, data: rec.data } : { ok: false, error: rec.error || "Ingest failed" });
           }
@@ -2695,15 +2712,23 @@
   }
 
   function updateBenchmarkProgressUi() {
-    const progEl = document.getElementById("ins-bench-progress");
-    if (progEl) {
-      const p = benchmarkProgress;
-      progEl.innerHTML = `Done <b>${p.done}/${p.total}</b> (cached skipped: ${p.cached}) &bull; <span style="color:#34d399;">Pass ${p.passed}</span> &bull; <span style="color:#f87171;">Fail ${p.failed}</span>${p.currentUid ? ` &bull; Now: <code>${escHtml(p.currentUid)}</code>` : ""}<div style="color:#cbd5e1;margin-top:2px;">${escHtml(p.lastNote)}</div>`;
+    const p = benchmarkProgress;
+    const benchProgEl = document.getElementById("ins-bench-progress");
+    if (benchProgEl) {
+      benchProgEl.innerHTML = `Done <b>${p.done}/${p.total}</b> (cached skipped: ${p.cached}) &bull; <span style="color:#34d399;">Pass ${p.passed}</span> &bull; <span style="color:#f87171;">Fail ${p.failed}</span>${p.currentUid ? ` &bull; Now: <code>${escHtml(p.currentUid)}</code>` : ""}<div style="color:#cbd5e1;margin-top:2px;">${escHtml(p.lastNote)}</div>`;
+    }
+    const auditProgEl = document.getElementById("ins-audit-progress");
+    if (auditProgEl) {
+      auditProgEl.innerHTML = `Done <b>${p.done}/${p.total}</b> (cached: ${p.cached}) &bull; <span style="color:#34d399;">Saved ${p.passed}</span> &bull; <span style="color:#f59e0b;">Skip ${p.skipped}</span>${p.currentUid ? ` &bull; Now: <code>${escHtml(p.currentUid)}</code>` : ""}<div style="color:#cbd5e1;margin-top:2px;">${escHtml(p.lastNote)}</div>`;
     }
     const startBtn = document.getElementById("ins-bench-start");
     const stopBtn = document.getElementById("ins-bench-stop");
     if (startBtn) startBtn.disabled = benchmarkRunning;
     if (stopBtn) stopBtn.disabled = !benchmarkRunning;
+    const aStartBtn = document.getElementById("ins-audit-start");
+    const aStopBtn = document.getElementById("ins-audit-stop");
+    if (aStartBtn) aStartBtn.disabled = benchmarkRunning;
+    if (aStopBtn) aStopBtn.disabled = !benchmarkRunning;
   }
 
   async function saveBenchmarkRunState(state) {
@@ -2738,16 +2763,25 @@
     if (benchmarkRunning) return;
     benchmarkRunning = true;
     benchmarkStopRequested = false;
+    const isAudit = runState?.targetType === "AUDIT";
+    const storageKey = isAudit ? "lastAuditIngest" : "lastBenchmarkIngest";
+    const targetRunId = isAudit ? String(runState.run_id || auditRunId || _defaultAuditRunId) : "";
 
     try {
       while (runState && runState.active && !benchmarkStopRequested) {
         const queue = runState.queue || [];
         let idx = runState.index || 0;
         if (idx >= queue.length) {
-          benchmarkProgress.lastNote = `Batch complete! Processed ${benchmarkProgress.done}/${benchmarkProgress.total}.`;
+          benchmarkProgress.lastNote = isAudit
+            ? `Audit vault complete! Saved ${benchmarkProgress.passed}/${benchmarkProgress.total}.`
+            : `Batch complete! Processed ${benchmarkProgress.done}/${benchmarkProgress.total}.`;
           await clearBenchmarkRunState();
-          await new Promise((r) => safeSendMessage({ type: "BENCHMARK_REPLAY" }, r));
-          showToast(`Benchmark finished: Pass ${benchmarkProgress.passed}, Fail ${benchmarkProgress.failed}`);
+          if (isAudit) {
+            showToast(`Audit PDFs done: Saved ${benchmarkProgress.passed}, Skipped ${benchmarkProgress.skipped}`);
+          } else {
+            await new Promise((r) => safeSendMessage({ type: "BENCHMARK_REPLAY" }, r));
+            showToast(`Benchmark finished: Pass ${benchmarkProgress.passed}, Fail ${benchmarkProgress.failed}`);
+          }
           break;
         }
 
@@ -2832,11 +2866,21 @@
 
         if (runState.phase === "WAIT_FILE") {
           const startedTs = runState.downloadStartedAt || Date.now() - 20000;
-          benchmarkProgress.lastNote = `Waiting for UID ${uid} PDF download & Excel comparison...`;
+          benchmarkProgress.lastNote = isAudit
+            ? `Waiting for UID ${uid} PDF download → audit_vault/${targetRunId}/${uid}/...`
+            : `Waiting for UID ${uid} PDF download & Excel comparison...`;
           updateBenchmarkProgressUi();
-          const ingestRes = await waitForBenchmarkFile(uid, 20000, startedTs);
+          const ingestRes = await waitForBenchmarkFile(uid, 20000, startedTs, storageKey);
           benchmarkProgress.done++;
-          if (ingestRes?.ok && ingestRes.data?.result) {
+          if (isAudit) {
+            if (ingestRes?.ok) {
+              benchmarkProgress.passed++;
+              benchmarkProgress.lastNote = `✅ Saved UID ${uid} to audit_vault/${targetRunId}/${uid}/`;
+            } else {
+              benchmarkProgress.skipped++;
+              benchmarkProgress.lastNote = `⚠️ ${uid}: ${ingestRes?.error || "Download failed"}`;
+            }
+          } else if (ingestRes?.ok && ingestRes.data?.result) {
             const r = ingestRes.data.result;
             if (r.passed) {
               benchmarkProgress.passed++;
@@ -2860,7 +2904,11 @@
           continue;
         }
 
-        await new Promise((r) => safeSendMessage({ type: "BENCHMARK_SET_TARGET", unique_id: uid }, r));
+        if (isAudit) {
+          await new Promise((r) => safeSendMessage({ type: "AUDIT_SET_TARGET", run_id: targetRunId, unique_id: uid }, r));
+        } else {
+          await new Promise((r) => safeSendMessage({ type: "BENCHMARK_SET_TARGET", unique_id: uid }, r));
+        }
         const dlStartTs = Date.now();
         runState.phase = "WAIT_FILE";
         runState.downloadStartedAt = dlStartTs;
@@ -2882,12 +2930,22 @@
           }
         }
 
-        benchmarkProgress.lastNote = `Downloading, saving to Downloads/insurance_benchmark_v4/${uid}/ & comparing Excel row...`;
+        benchmarkProgress.lastNote = isAudit
+          ? `Downloading UID ${uid} → Downloads/Entry/audit_vault/${targetRunId}/${uid}/...`
+          : `Downloading, saving to Downloads/insurance_benchmark_v4/${uid}/ & comparing Excel row...`;
         updateBenchmarkProgressUi();
 
-        const ingestRes = await waitForBenchmarkFile(uid, 25000, dlStartTs - 500);
+        const ingestRes = await waitForBenchmarkFile(uid, 25000, dlStartTs - 500, storageKey);
         benchmarkProgress.done++;
-        if (ingestRes?.ok && ingestRes.data?.result) {
+        if (isAudit) {
+          if (ingestRes?.ok) {
+            benchmarkProgress.passed++;
+            benchmarkProgress.lastNote = `✅ Saved UID ${uid} to audit_vault/${targetRunId}/${uid}/`;
+          } else {
+            benchmarkProgress.skipped++;
+            benchmarkProgress.lastNote = `⚠️ ${uid}: ${ingestRes?.error || "Download failed"}`;
+          }
+        } else if (ingestRes?.ok && ingestRes.data?.result) {
           const r = ingestRes.data.result;
           if (r.passed) {
             benchmarkProgress.passed++;
@@ -2918,11 +2976,11 @@
     } catch (err) {
       benchmarkProgress.lastNote = `❌ Error: ${err.message || err}`;
       await clearBenchmarkRunState();
-      showToast(`Benchmark stopped: ${err.message || err}`, true);
+      showToast(`${isAudit ? "Audit downloader" : "Benchmark"} stopped: ${err.message || err}`, true);
     } finally {
       benchmarkRunning = false;
       benchmarkProgress.currentUid = "";
-      safeSendMessage({ type: "BENCHMARK_CLEAR_TARGET" });
+      safeSendMessage({ type: isAudit ? "AUDIT_CLEAR_TARGET" : "BENCHMARK_CLEAR_TARGET" });
       updateBenchmarkProgressUi();
     }
   }
@@ -2996,13 +3054,98 @@
     }
   }
 
+  async function runAuditDownload() {
+    if (benchmarkRunning) return;
+    if (!isTop50ListPage()) {
+      showToast("Open mineinsu.com Policy Purchase List (where Unique ID & Show Result exist) first!", true);
+      setStatus("⚠️ AI Audit downloader runs on Policy Purchase List page.");
+      return;
+    }
+
+    const cleanRunId = (auditRunId || _defaultAuditRunId).trim();
+    benchmarkProgress.lastNote = `Building AI Audit queue for run ${cleanRunId}...`;
+    updateBenchmarkProgressUi();
+
+    try {
+      const uidTokens = (auditUidList || "").trim()
+        ? auditUidList.split(/[\s,;]+/).map((s) => s.trim()).filter(Boolean)
+        : undefined;
+      const qResp = await new Promise((resolve) => {
+        safeSendMessage(
+          {
+            type: "AUDIT_GET_QUEUE",
+            run_id: cleanRunId,
+            min_uid: auditMinUid ? parseInt(auditMinUid, 10) : undefined,
+            max_uid: auditMaxUid ? parseInt(auditMaxUid, 10) : undefined,
+            uid_list: uidTokens,
+            batch_size: auditBatchSize,
+            skip_downloaded: true
+          },
+          resolve
+        );
+      });
+
+      if (!qResp?.ok || !qResp.data?.ok) {
+        throw new Error(qResp?.error || qResp?.data?.error || "Could not fetch AI Audit queue");
+      }
+
+      const d = qResp.data;
+      const queue = d.remaining_queue || [];
+      auditBatchSize = d.batch_size || 12;
+      auditBatchCount = d.batch_count || 0;
+      benchmarkProgress = {
+        total: queue.length,
+        cached: d.already_have_pdf || 0,
+        done: 0,
+        passed: 0,
+        failed: 0,
+        skipped: 0,
+        currentUid: "",
+        lastNote: queue.length === 0
+          ? `All ${d.total_selected || 0} PDFs ready (${auditBatchCount} batches × ${auditBatchSize}). Open AI Audit!`
+          : `Downloading ${queue.length}/${d.total_selected || queue.length} PDFs (${auditBatchCount} batches × ${auditBatchSize})...`
+      };
+      updateBenchmarkProgressUi();
+
+      if (queue.length === 0) {
+        await clearBenchmarkRunState();
+        showToast(`All ${d.total_selected || 0} PDFs already in audit_vault!`);
+        return;
+      }
+
+      const runState = {
+        active: true,
+        targetType: "AUDIT",
+        run_id: d.run_id || cleanRunId,
+        queue,
+        index: 0,
+        phase: "SEARCH",
+        dateClearedOnce: false,
+        progress: { ...benchmarkProgress },
+        expiresAt: Date.now() + 3_600_000
+      };
+      await saveBenchmarkRunState(runState);
+      await driveBenchmarkStep(runState);
+    } catch (err) {
+      benchmarkProgress.lastNote = `❌ Error: ${err.message || err}`;
+      updateBenchmarkProgressUi();
+      showToast(`Audit download error: ${err.message || err}`, true);
+    }
+  }
+
   async function resumeBenchmarkIfRunning() {
     try {
       const stored = await chrome.storage.local.get(["benchmarkRunState"]);
       const st = stored.benchmarkRunState;
       if (!st || !st.active || Date.now() > (st.expiresAt || 0) || !isTop50ListPage()) return;
       if (st.progress) benchmarkProgress = st.progress;
-      if (st.mode) benchmarkMode = st.mode;
+      if (st.targetType === "AUDIT") {
+        labActiveTab = "AUDIT";
+        if (st.run_id) auditRunId = st.run_id;
+      } else {
+        labActiveTab = "BENCHMARK";
+        if (st.mode) benchmarkMode = st.mode;
+      }
       selectedStepTab = "TOP50";
       renderPanelBody();
       await wait(350);
@@ -3012,46 +3155,108 @@
 
   function renderBenchmarkSectionHtml() {
     const p = benchmarkProgress;
+    const isAuditTab = labActiveTab !== "BENCHMARK";
+    const tabBtnStyle = (active) =>
+      `flex:1; padding:4px 6px; font-size:10px; font-weight:700; border-radius:5px; cursor:pointer; border:1px solid ${active ? "#818cf8" : "#334155"}; background:${active ? "rgba(99,102,241,0.32)" : "rgba(15,23,42,0.7)"}; color:${active ? "#f8fafc" : "#94a3b8"};`;
+
     return `
-      <div style="margin-top:6px; padding:7px; border-radius:7px; background:rgba(99,102,241,0.12); border:1px solid rgba(99,102,241,0.35); display:flex; flex-direction:column; gap:5px;">
-        <div style="font-weight:700; color:#c7d2fe; font-size:11px;">🧪 Beta v4 Excel Benchmark (PDF ↔ MIS 100%)</div>
-        <select id="ins-bench-mode" class="ins-case-select" style="font-size:11px;" ${benchmarkRunning ? "disabled" : ""}>
-          <option value="dec15_plus" ${benchmarkMode === "dec15_plus" ? "selected" : ""}>Phase 4: Dec 15+ New IRDAI Format (140 Rows)</option>
-          <option value="phase1_4w_pkg" ${benchmarkMode === "phase1_4w_pkg" ? "selected" : ""}>Phase 1A: Motor - 4w Package (3-5/Co.)</option>
-          <option value="phase1_2w_pkg" ${benchmarkMode === "phase1_2w_pkg" ? "selected" : ""}>Phase 1B: Motor - 2w Package (3-5/Co.)</option>
-          <option value="phase1_2w_tp" ${benchmarkMode === "phase1_2w_tp" ? "selected" : ""}>Phase 1C: Motor - SA TP - 2w (3-5/Co.)</option>
-          <option value="phase1_2w_od" ${benchmarkMode === "phase1_2w_od" ? "selected" : ""}>Phase 1D: Motor - 2w SA OD (3-5/Co.)</option>
-          <option value="phase1_4w_tp" ${benchmarkMode === "phase1_4w_tp" ? "selected" : ""}>Phase 1E: Motor - SA TP - 4w (3-5/Co.)</option>
-          <option value="phase1_4w_od" ${benchmarkMode === "phase1_4w_od" ? "selected" : ""}>Phase 1F: Motor - 4w SA OD (3-5/Co.)</option>
-          <option value="phase1_travel" ${benchmarkMode === "phase1_travel" ? "selected" : ""}>Phase 1G: Health - Travel (3-5/Co.)</option>
-          <option value="phase2_health" ${benchmarkMode === "phase2_health" ? "selected" : ""}>Phase 2A: Health Other (PA/Family/Ind/HC)</option>
-          <option value="phase2_sme" ${benchmarkMode === "phase2_sme" ? "selected" : ""}>Phase 2B: SME (Fire/WC/Marine/Burglary)</option>
-          <option value="phase2_cv" ${benchmarkMode === "phase2_cv" ? "selected" : ""}>Phase 2C: Commercial Vehicles (CV)</option>
-          <option value="range" ${benchmarkMode === "range" ? "selected" : ""}>Phase 3A: Custom UID Range (min–max)</option>
-          <option value="all" ${benchmarkMode === "all" ? "selected" : ""}>Phase 3B: All 694 Rows (12388–13114)</option>
-        </select>
+      <div style="margin-top:6px; padding:7px; border-radius:7px; background:rgba(99,102,241,0.10); border:1px solid rgba(99,102,241,0.35); display:flex; flex-direction:column; gap:6px;">
+        <div style="display:flex; gap:4px;">
+          <button type="button" id="ins-lab-tab-audit" style="${tabBtnStyle(isAuditTab)}" ${benchmarkRunning ? "disabled" : ""}>🔍 AI Audit Suite</button>
+          <button type="button" id="ins-lab-tab-bench" style="${tabBtnStyle(!isAuditTab)}" ${benchmarkRunning ? "disabled" : ""}>🧪 Regression Benchmark Lab</button>
+        </div>
         ${
-          benchmarkMode === "range"
-            ? `<div style="display:flex; gap:4px;">
-                 <input id="ins-bench-min" type="number" placeholder="Min UID" value="${escHtml(benchmarkMinUid)}" style="width:50%; padding:3px 5px; font-size:11px; border-radius:4px; border:1px solid #475569; background:#0f172a; color:#f8fafc;" />
-                 <input id="ins-bench-max" type="number" placeholder="Max UID" value="${escHtml(benchmarkMaxUid)}" style="width:50%; padding:3px 5px; font-size:11px; border-radius:4px; border:1px solid #475569; background:#0f172a; color:#f8fafc;" />
-               </div>`
-            : ""
+          isAuditTab
+            ? `
+              <div style="font-weight:700; color:#c7d2fe; font-size:11px;">🔍 AI Audit Suite (Live Verification)</div>
+              <div style="display:flex; gap:4px; align-items:center;">
+                <label style="font-size:10px; color:#cbd5e1; white-space:nowrap;">Run ID:</label>
+                <input id="ins-audit-run-id" type="text" value="${escHtml(auditRunId)}" placeholder="2026-12" ${benchmarkRunning ? "disabled" : ""} style="flex:1; padding:3px 5px; font-size:11px; border-radius:4px; border:1px solid #475569; background:#0f172a; color:#f8fafc;" />
+              </div>
+              <div style="display:flex; gap:4px;">
+                <input id="ins-audit-min" type="number" placeholder="Min UID" value="${escHtml(auditMinUid)}" ${benchmarkRunning ? "disabled" : ""} style="width:50%; padding:3px 5px; font-size:11px; border-radius:4px; border:1px solid #475569; background:#0f172a; color:#f8fafc;" />
+                <input id="ins-audit-max" type="number" placeholder="Max UID" value="${escHtml(auditMaxUid)}" ${benchmarkRunning ? "disabled" : ""} style="width:50%; padding:3px 5px; font-size:11px; border-radius:4px; border:1px solid #475569; background:#0f172a; color:#f8fafc;" />
+              </div>
+              <input id="ins-audit-uids" type="text" placeholder="Optional UIDs (comma-separated)" value="${escHtml(auditUidList)}" ${benchmarkRunning ? "disabled" : ""} style="width:100%; box-sizing:border-box; padding:3px 5px; font-size:10px; border-radius:4px; border:1px solid #475569; background:#0f172a; color:#f8fafc;" />
+              <div style="font-size:9.5px; color:#a5b4fc;">Auto-split: <b>${auditBatchSize} policies/batch</b> for Fix-As-You-Go AI review${auditBatchCount ? ` (${auditBatchCount} batches)` : ""}</div>
+              <div style="display:flex; gap:5px; flex-wrap:wrap;">
+                <button type="button" class="ins-ext-btn sm" id="ins-audit-start" ${benchmarkRunning ? "disabled" : ""}>▶ Download Audit PDFs</button>
+                <button type="button" class="ins-ext-btn gray sm" id="ins-audit-stop" ${!benchmarkRunning ? "disabled" : ""}>⏹ Stop</button>
+                <button type="button" class="ins-ext-btn amber sm" id="ins-audit-open">📊 Open AI Audit (:5052/audit)</button>
+              </div>
+              <div id="ins-audit-progress" style="font-size:10px; color:#e2e8f0; line-height:1.35;">
+                Done <b>${p.done}/${p.total}</b> (cached: ${p.cached}) &bull; <span style="color:#34d399;">Saved ${p.passed}</span> &bull; <span style="color:#f59e0b;">Skip ${p.skipped}</span>
+                <div style="color:#cbd5e1;margin-top:2px;">${escHtml(p.lastNote)}</div>
+              </div>
+            `
+            : `
+              <div style="font-weight:700; color:#c7d2fe; font-size:11px;">🧪 Regression Benchmark Lab (Dev Gate)</div>
+              <select id="ins-bench-mode" class="ins-case-select" style="font-size:11px;" ${benchmarkRunning ? "disabled" : ""}>
+                <option value="dec15_plus" ${benchmarkMode === "dec15_plus" ? "selected" : ""}>Phase 4: Dec 15+ New IRDAI Format (140 Rows)</option>
+                <option value="phase1_4w_pkg" ${benchmarkMode === "phase1_4w_pkg" ? "selected" : ""}>Phase 1A: Motor - 4w Package (3-5/Co.)</option>
+                <option value="phase1_2w_pkg" ${benchmarkMode === "phase1_2w_pkg" ? "selected" : ""}>Phase 1B: Motor - 2w Package (3-5/Co.)</option>
+                <option value="phase1_2w_tp" ${benchmarkMode === "phase1_2w_tp" ? "selected" : ""}>Phase 1C: Motor - SA TP - 2w (3-5/Co.)</option>
+                <option value="phase1_2w_od" ${benchmarkMode === "phase1_2w_od" ? "selected" : ""}>Phase 1D: Motor - 2w SA OD (3-5/Co.)</option>
+                <option value="phase1_4w_tp" ${benchmarkMode === "phase1_4w_tp" ? "selected" : ""}>Phase 1E: Motor - SA TP - 4w (3-5/Co.)</option>
+                <option value="phase1_4w_od" ${benchmarkMode === "phase1_4w_od" ? "selected" : ""}>Phase 1F: Motor - 4w SA OD (3-5/Co.)</option>
+                <option value="phase1_travel" ${benchmarkMode === "phase1_travel" ? "selected" : ""}>Phase 1G: Health - Travel (3-5/Co.)</option>
+                <option value="phase2_health" ${benchmarkMode === "phase2_health" ? "selected" : ""}>Phase 2A: Health Other (PA/Family/Ind/HC)</option>
+                <option value="phase2_sme" ${benchmarkMode === "phase2_sme" ? "selected" : ""}>Phase 2B: SME (Fire/WC/Marine/Burglary)</option>
+                <option value="phase2_cv" ${benchmarkMode === "phase2_cv" ? "selected" : ""}>Phase 2C: Commercial Vehicles (CV)</option>
+                <option value="range" ${benchmarkMode === "range" ? "selected" : ""}>Phase 3A: Custom UID Range (min–max)</option>
+                <option value="all" ${benchmarkMode === "all" ? "selected" : ""}>Phase 3B: All 694 Rows (12388–13114)</option>
+              </select>
+              ${
+                benchmarkMode === "range"
+                  ? `<div style="display:flex; gap:4px;">
+                       <input id="ins-bench-min" type="number" placeholder="Min UID" value="${escHtml(benchmarkMinUid)}" style="width:50%; padding:3px 5px; font-size:11px; border-radius:4px; border:1px solid #475569; background:#0f172a; color:#f8fafc;" />
+                       <input id="ins-bench-max" type="number" placeholder="Max UID" value="${escHtml(benchmarkMaxUid)}" style="width:50%; padding:3px 5px; font-size:11px; border-radius:4px; border:1px solid #475569; background:#0f172a; color:#f8fafc;" />
+                     </div>`
+                  : ""
+              }
+              <div style="display:flex; gap:5px; flex-wrap:wrap;">
+                <button type="button" class="ins-ext-btn sm" id="ins-bench-start" ${benchmarkRunning ? "disabled" : ""}>▶ Start Benchmark</button>
+                <button type="button" class="ins-ext-btn gray sm" id="ins-bench-stop" ${!benchmarkRunning ? "disabled" : ""}>⏹ Stop</button>
+                <button type="button" class="ins-ext-btn amber sm" id="ins-bench-replay">🔄 Replay Cached</button>
+              </div>
+              <div id="ins-bench-progress" style="font-size:10px; color:#e2e8f0; line-height:1.35;">
+                Done <b>${p.done}/${p.total}</b> (cached skipped: ${p.cached}) &bull; <span style="color:#34d399;">Pass ${p.passed}</span> &bull; <span style="color:#f87171;">Fail ${p.failed}</span>
+                <div style="color:#cbd5e1;margin-top:2px;">${escHtml(p.lastNote)}</div>
+              </div>
+            `
         }
-        <div style="display:flex; gap:5px; flex-wrap:wrap;">
-          <button type="button" class="ins-ext-btn sm" id="ins-bench-start" ${benchmarkRunning ? "disabled" : ""}>▶ Start Benchmark</button>
-          <button type="button" class="ins-ext-btn gray sm" id="ins-bench-stop" ${!benchmarkRunning ? "disabled" : ""}>⏹ Stop</button>
-          <button type="button" class="ins-ext-btn amber sm" id="ins-bench-replay">🔄 Replay Cached</button>
-        </div>
-        <div id="ins-bench-progress" style="font-size:10px; color:#e2e8f0; line-height:1.35;">
-          Done <b>${p.done}/${p.total}</b> (cached skipped: ${p.cached}) &bull; <span style="color:#34d399;">Pass ${p.passed}</span> &bull; <span style="color:#f87171;">Fail ${p.failed}</span>
-          <div style="color:#cbd5e1;margin-top:2px;">${escHtml(p.lastNote)}</div>
-        </div>
       </div>
     `;
   }
 
   function wireBenchmarkEvents() {
+    document.getElementById("ins-lab-tab-audit")?.addEventListener("click", () => {
+      labActiveTab = "AUDIT";
+      renderPanelBody();
+    });
+    document.getElementById("ins-lab-tab-bench")?.addEventListener("click", () => {
+      labActiveTab = "BENCHMARK";
+      renderPanelBody();
+    });
+
+    const aRunEl = document.getElementById("ins-audit-run-id");
+    if (aRunEl) aRunEl.oninput = (e) => { auditRunId = e.target.value; };
+    const aMinEl = document.getElementById("ins-audit-min");
+    if (aMinEl) aMinEl.oninput = (e) => { auditMinUid = e.target.value; };
+    const aMaxEl = document.getElementById("ins-audit-max");
+    if (aMaxEl) aMaxEl.oninput = (e) => { auditMaxUid = e.target.value; };
+    const aUidsEl = document.getElementById("ins-audit-uids");
+    if (aUidsEl) aUidsEl.oninput = (e) => { auditUidList = e.target.value; };
+    document.getElementById("ins-audit-start")?.addEventListener("click", runAuditDownload);
+    document.getElementById("ins-audit-stop")?.addEventListener("click", () => {
+      benchmarkStopRequested = true;
+      benchmarkProgress.lastNote = "Stopping after current download...";
+      updateBenchmarkProgressUi();
+    });
+    document.getElementById("ins-audit-open")?.addEventListener("click", () => {
+      safeSendMessage({ type: "OPEN_AI_AUDIT" });
+    });
+
     const modeSel = document.getElementById("ins-bench-mode");
     if (modeSel) {
       modeSel.onchange = (e) => {

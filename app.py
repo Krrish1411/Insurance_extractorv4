@@ -11,6 +11,7 @@ from routes.extract_routes import extract_bp
 from routes.case_routes import case_bp
 from routes.excel_routes import excel_bp
 from routes.benchmark_routes import benchmark_bp
+from routes.ai_audit_routes import ai_audit_bp
 
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 100 * 1024 * 1024  # 100 MB max for batch uploads
@@ -57,6 +58,7 @@ app.register_blueprint(extract_bp)
 app.register_blueprint(case_bp)
 app.register_blueprint(excel_bp)
 app.register_blueprint(benchmark_bp)
+app.register_blueprint(ai_audit_bp)
 
 
 if __name__ == "__main__":

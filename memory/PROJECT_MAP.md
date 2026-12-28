@@ -15,15 +15,17 @@
 ## 2. Folder Structure
 ```text
 insurance_extractor_v4_beta/
-├── app.py                      # Main Flask startup file (registers 4 route groups, port 5052)
+├── app.py                      # Main Flask startup file (registers 5 route groups, port 5052)
 ├── extract_policy_v2.py        # Multi-insurer PDF extractor engine + MIS row builder
 ├── routes/                     # Web & API endpoints grouped by feature
 │   ├── extract_routes.py       # /extract-batch, PDF preview pages, Studio view
 │   ├── case_routes.py          # Field edits, mail tokens, portal dropdowns, Reply All / Ask Missing
 │   ├── excel_routes.py         # Excel row sync, settings (/api/settings), learned rules
-│   └── benchmark_routes.py     # Benchmark queue, ingest, replay, failure reports
+│   ├── benchmark_routes.py     # Benchmark queue, ingest, replay, failure reports
+│   └── ai_audit_routes.py      # AI Audit runs, UID queue, vault ingest & inline PDF serving
 ├── core/                       # Core brain & business logic (with root-level compatibility shims)
 │   ├── agent_db.py             # Reads 199+ TPA codes, SM names, phones & emails from master Excel
+│   ├── ai_audit_engine.py      # AI Audit run manager, UID queue (batch 12/15) & vault storage
 │   ├── benchmark_engine.py     # Compares PDF extraction vs Excel ground-truth rows
 │   ├── cheque_detector.py      # OCR for cheque photos (4 rotations, IFSC bank match, cheque no/date)
 │   ├── comm_rules.py           # Commissionable Premium (COMM PRE) rules per product type

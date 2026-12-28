@@ -18,9 +18,19 @@ let benchmarkRouteState = {
   expiresAt: 0
 };
 
+// AI Audit Suite: isolated live audit vault routing (mineinsu.com -> ~/Downloads/Entry/audit_vault/<run_id>/<uid>/)
+let auditRouteState = {
+  active: false,
+  run_id: "",
+  unique_id: "",
+  tabId: null,
+  expiresAt: 0
+};
+
 // Track downloadId -> case metadata for post-download auto-unzip & policy extraction
 const routedDownloadMeta = {};
 const routedBenchmarkMeta = {};
+const routedAuditMeta = {};
 const processedDownloadIds = new Set();
 const recentFolderIngests = new Map();
 
@@ -37,8 +47,10 @@ function persistWorkerState() {
     chrome.storage?.session?.set({
       sw_downloadRouteState: downloadRouteState,
       sw_benchmarkRouteState: benchmarkRouteState,
+      sw_auditRouteState: auditRouteState,
       sw_routedDownloadMeta: routedDownloadMeta,
-      sw_routedBenchmarkMeta: routedBenchmarkMeta
+      sw_routedBenchmarkMeta: routedBenchmarkMeta,
+      sw_routedAuditMeta: routedAuditMeta
     }).catch(() => {});
   } catch {}
 }
@@ -48,8 +60,10 @@ async function restoreWorkerState() {
     const st = await chrome.storage?.session?.get([
       "sw_downloadRouteState",
       "sw_benchmarkRouteState",
+      "sw_auditRouteState",
       "sw_routedDownloadMeta",
-      "sw_routedBenchmarkMeta"
+      "sw_routedBenchmarkMeta",
+      "sw_routedAuditMeta"
     ]);
     if (!st) return;
     if (st.sw_downloadRouteState && !downloadRouteState.folder) {
@@ -58,11 +72,17 @@ async function restoreWorkerState() {
     if (st.sw_benchmarkRouteState && !benchmarkRouteState.active) {
       benchmarkRouteState = st.sw_benchmarkRouteState;
     }
+    if (st.sw_auditRouteState && !auditRouteState.active) {
+      auditRouteState = st.sw_auditRouteState;
+    }
     if (st.sw_routedDownloadMeta) {
       Object.assign(routedDownloadMeta, st.sw_routedDownloadMeta);
     }
     if (st.sw_routedBenchmarkMeta) {
       Object.assign(routedBenchmarkMeta, st.sw_routedBenchmarkMeta);
+    }
+    if (st.sw_routedAuditMeta) {
+      Object.assign(routedAuditMeta, st.sw_routedAuditMeta);
     }
   } catch {}
 }
@@ -83,6 +103,29 @@ chrome.downloads.onDeterminingFilename.addListener((item, suggest) => {
   const now = Date.now();
   const srcUrl = ((item.url || "") + " " + (item.referrer || "")).toLowerCase();
   const isGmailUrl = srcUrl.includes("mail.google.com") || srcUrl.includes("googleusercontent.com");
+  if (
+    auditRouteState.active &&
+    auditRouteState.run_id &&
+    auditRouteState.unique_id &&
+    now < auditRouteState.expiresAt &&
+    !isGmailUrl
+  ) {
+    const rawBase = (item.filename || "").split(/[\\/]/).pop() || `${auditRouteState.unique_id}.pdf`;
+    const cleanBase = rawBase.toLowerCase().endsWith(".pdf") ? rawBase : `${rawBase}.pdf`;
+    const runId = sanitizeFolderName(auditRouteState.run_id);
+    const uid = sanitizeFolderName(auditRouteState.unique_id);
+    const target = `Entry/audit_vault/${runId}/${uid}/${cleanBase}`;
+    routedAuditMeta[item.id] = {
+      run_id: runId,
+      unique_id: uid,
+      tabId: auditRouteState.tabId
+    };
+    auditRouteState.active = false;
+    persistWorkerState();
+    suggest({ filename: target, conflictAction: "overwrite" });
+    return;
+  }
+
   if (
     benchmarkRouteState.active &&
     benchmarkRouteState.unique_id &&
@@ -138,6 +181,58 @@ chrome.downloads.onChanged.addListener(async (delta) => {
   chrome.downloads.search({ id: delta.id }, async (items) => {
     const item = items && items[0];
     if (!item || !item.filename) return;
+
+    const auditMeta = routedAuditMeta[delta.id];
+    if (auditMeta || (item.filename && item.filename.includes("audit_vault"))) {
+      let targetRunId = auditMeta?.run_id || "";
+      let targetUid = auditMeta?.unique_id || "";
+      if ((!targetRunId || !targetUid) && item.filename.includes("audit_vault")) {
+        const parts = item.filename.replace(/\\/g, "/").split("/");
+        const aIdx = parts.indexOf("audit_vault");
+        if (aIdx >= 0) {
+          if (!targetRunId && parts[aIdx + 1]) targetRunId = parts[aIdx + 1];
+          if (!targetUid && parts[aIdx + 2]) targetUid = parts[aIdx + 2];
+        }
+      }
+      const tabId = auditMeta?.tabId || auditRouteState.tabId || null;
+      if (auditMeta) delete routedAuditMeta[delta.id];
+      if (!targetRunId || !targetUid) return;
+      try {
+        const res = await apiRequest("/api/ai-audit/ingest", "POST", {
+          run_id: targetRunId,
+          unique_id: targetUid,
+          file_path: item.filename
+        });
+        await chrome.storage.local
+          .set({ lastAuditIngest: { run_id: targetRunId, unique_id: targetUid, ok: true, data: res, ts: Date.now() } })
+          .catch(() => {});
+        if (tabId) {
+          chrome.tabs
+            .sendMessage(tabId, {
+              type: "AUDIT_FILE_INGESTED",
+              run_id: targetRunId,
+              unique_id: targetUid,
+              data: res
+            })
+            .catch(() => {});
+        }
+      } catch (err) {
+        await chrome.storage.local
+          .set({ lastAuditIngest: { run_id: targetRunId, unique_id: targetUid, ok: false, error: String(err.message || err), ts: Date.now() } })
+          .catch(() => {});
+        if (tabId) {
+          chrome.tabs
+            .sendMessage(tabId, {
+              type: "AUDIT_FILE_ERROR",
+              run_id: targetRunId,
+              unique_id: targetUid,
+              error: String(err.message || err)
+            })
+            .catch(() => {});
+        }
+      }
+      return;
+    }
 
     const benchMeta = routedBenchmarkMeta[delta.id];
     if (benchMeta || (item.filename && item.filename.includes("insurance_benchmark_v4"))) {
@@ -452,6 +547,53 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       if (msg.type === "BENCHMARK_SUMMARY") {
         const data = await apiRequest("/api/benchmark/summary");
         sendResponse({ ok: true, data });
+        return;
+      }
+
+      if (msg.type === "AUDIT_SET_TARGET") {
+        auditRouteState = {
+          active: true,
+          run_id: sanitizeFolderName(msg.run_id || ""),
+          unique_id: sanitizeFolderName(msg.unique_id || ""),
+          tabId: sender?.tab?.id || null,
+          expiresAt: Date.now() + 30_000
+        };
+        persistWorkerState();
+        sendResponse({ ok: true, run_id: auditRouteState.run_id, unique_id: auditRouteState.unique_id });
+        return;
+      }
+
+      if (msg.type === "AUDIT_CLEAR_TARGET") {
+        auditRouteState = { active: false, run_id: "", unique_id: "", tabId: null, expiresAt: 0 };
+        persistWorkerState();
+        sendResponse({ ok: true });
+        return;
+      }
+
+      if (msg.type === "AUDIT_GET_QUEUE") {
+        const data = await apiRequest("/api/ai-audit/queue", "POST", {
+          run_id: msg.run_id || "",
+          min_uid: msg.min_uid,
+          max_uid: msg.max_uid,
+          uid_list: msg.uid_list,
+          batch_size: msg.batch_size || 12,
+          skip_downloaded: msg.skip_downloaded !== false
+        });
+        sendResponse({ ok: true, data });
+        return;
+      }
+
+      if (msg.type === "OPEN_AI_AUDIT") {
+        const auditUrl = `${WORKSTATION_BASE}/audit`;
+        const existingTabs = await chrome.tabs.query({ url: [`${WORKSTATION_BASE}/audit*`] });
+        if (existingTabs && existingTabs.length > 0) {
+          const target = existingTabs[existingTabs.length - 1];
+          await chrome.windows.update(target.windowId, { focused: true }).catch(() => {});
+          await chrome.tabs.update(target.id, { active: true });
+        } else {
+          await chrome.tabs.create({ url: auditUrl });
+        }
+        sendResponse({ ok: true });
         return;
       }
 

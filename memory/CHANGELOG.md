@@ -2,6 +2,11 @@
 
 *(Keep only the latest 10 entries; newest at top.)*
 
+## 2026-12-28 (4) — AI Audit Phase 1: Audit vs Benchmark UI Split & Safe UID Vault Downloader
+- **Audit Engine (`core/ai_audit_engine.py`):** Added run manager, UID range/list queue builder (clamped batch size `12`/`15`), legacy benchmark cache fallback, and atomic manifest/config storage under gitignored `data/ai_audit/` and `~/Downloads/Entry/audit_vault/`.
+- **Flask Blueprint (`routes/ai_audit_routes.py`, `app.py`):** Added `/api/ai-audit/runs`, `/api/ai-audit/queue`, `/api/ai-audit/ingest` (with `is_safe_ingest_path`), and inline `/api/ai-audit/pdf/<run_id>/<uid>`.
+- **Extension Split (`extension/mineinsu_content.js`, `extension/background.js`):** Added 2-tab toggle separating **AI Audit Suite** (Run ID, Min/Max UID, optional UID list, 12/batch indicator, Download/Stop/Open `:5052/audit`) from **Regression Benchmark Lab** (preserved untouched), with isolated `auditRouteState` download routing.
+
 ## 2026-12-28 (3) — Phase 3: Comparator `.xls` Support & Dead Stub Cleanup
 - **HTML `.xls` Support (`compare_excel/compare_excels.py`):** Added repo root to `sys.path`, imported `parse_html_xls` from `core.day_end_verifier`, extended `_find_two_excels()` to discover both `*.xlsx` and `*.xls`, and loaded `.xls` files into the same `(sname, headers, records)` shape while leaving `.xlsx` handling unchanged.
 - **Dead Stubs Removed (`core/insurers/`):** Removed 5 unused placeholder files (`bajaj.py`, `godigit.py`, `hdfc_icici.py`, `tata_aig.py`, `others.py`) and `__init__.py` after confirming zero imports; updated `memory/PROJECT_MAP.md`.
@@ -41,9 +46,3 @@
 ## 2026-12-19 (3) — Phase 3: Cleanup (Removed Unused Studio UI & Stale :5051 Refs)
 - **Removed Unused Studio UI (`templates/studio.html`, `routes/extract_routes.py`, `templates/index.html`):** Deleted the unused 1,004-line `studio.html` template, removed `/studio` route, and cleaned up the `✨ Studio` header link.
 - **Docs Sync (`README.md`, `UPCOMING_FEATURES.md`):** Updated stale `:5051` port references to `:5052`.
-
-## 2026-12-19 (2) — Phase 2: Audit Safety Fixes (Atomic Excel Save, Error Logger, GST/OCR & XSS Guard)
-- **Error Logger (`core/error_logger.py`):** Added lightweight bounded local error logger (`data/error_log.txt`, auto-truncates at 512 KB, disabled in `INS_TEST_MODE=1`).
-- **Atomic Excel Save (`core/excel_writer.py`):** Added `_file_lock` (`threading.Lock`) and `_atomic_save()` (`.tmp.xlsx` + `os.replace()`) so interrupted saves can never corrupt the master `.xlsx`.
-- **Extractor Safety (`extract_policy_v2.py`):** Added `_detect_gst_multiplier()` (detects explicit 5% / 12% / 18% GST), widened OCR fallback trigger for tiny non-policy text (`max_pages=4`), and fixed stale TP IDV comment.
-- **XSS Guard (`extension/gmail/audit.js`):** Escaped `dateStr`, `sender`, `subj`, `lastPreview`, `msgCount`, and enforced `http/https` href validation in the Unique ID Audit modal.
