@@ -2623,7 +2623,7 @@ def get_idv(text, company):
     comp_lower = (company or "").lower()
 
     def _prefer_total_idv(base_val):
-        """Prefer explicit Total IDV / Total Value over Basic Vehicle IDV when CNG kit / accessories are present."""
+        """Prefer explicit Total IDV / Total Value (or table-sum Total column) over Basic Vehicle IDV when CNG/accessories are present."""
         base_f = safe_float(base_val)
         if base_f <= 1000:
             return base_val
@@ -2635,6 +2635,15 @@ def get_idv(text, company):
             cand_f = safe_float(m_tidv.group(1))
             if base_f <= cand_f <= base_f * 2.0 and cand_f > best:
                 best = cand_f
+        # Multi-column IDV table-sum fallback (e.g. "1,89,486.00  0.00  13,500.00  2,02,986.00")
+        for ln in text.splitlines():
+            raw_nums = [safe_float(x) for x in re.findall(r'(?<![A-Za-z0-9/])([\d,]{1,12}\.\d{2}|[\d,]{4,10})(?![A-Za-z0-9/])', ln)]
+            raw_nums = [x for x in raw_nums if x >= 0 and x < 50000000]
+            if len(raw_nums) >= 3 and any(abs(x - base_f) <= 2.0 for x in raw_nums[:-1]):
+                total_col = raw_nums[-1]
+                comp_sum = sum(raw_nums[:-1])
+                if total_col >= base_f and total_col <= base_f * 2.0 and abs(comp_sum - total_col) <= 2.0 and total_col > best:
+                    best = total_col
         return str(int(round(best)))
 
     # Royal Sundaram: "Total IDV (Rs.) : 3268801" (must run before generic/Tata/Bajaj row regexes)
@@ -2675,6 +2684,12 @@ def get_idv(text, company):
             valid = [v for v in amounts if v and int(v) > 1000]
             if valid:
                 return _prefer_total_idv(valid[-1])
+        m_z_bare = re.search(r'(?:1\s*st\s*Year|Year\s*1|\bYear)\s+[^\n]*[\d,]+\.\d{2}[^\n]*', text, re.IGNORECASE)
+        if m_z_bare:
+            bare_amts = [clean_amount(x) for x in re.findall(r'([\d,]+\.\d{2})', m_z_bare.group(0))]
+            valid_bare = [v for v in bare_amts if v and int(v) > 1000]
+            if valid_bare:
+                return _prefer_total_idv(valid_bare[-1])
 
     # Cholamandalam: "Total Value (Rs): 253323" (checked BEFORE generic/Tata/Bajaj row regexes!)
     if 'cholamandalam' in comp_lower:
@@ -3963,6 +3978,8 @@ def get_sub_product(text, company, od, tp, model="", cc=""):
             return "Motor - PA", "Motor"
         if '4193' in low:
             return "Health - Family", "Health"
+        if re.search(r'accident\s+suraksha|personal\s+accident', low) and '3012/' not in low and not any(k in low for k in ('3005/', '3001/', '3003/')):
+            return "Health - PA - Accedent Suraksha", "Health"
         if '4172/' in low or 'family shield' in low:
             is_floater = bool(re.search(r'\bfloater\b|\bfamily\s+floater\b', low))
             return ("Health - Family" if is_floater else "Health - Indvidual"), "Health"
@@ -4014,12 +4031,17 @@ def get_sub_product(text, company, od, tp, model="", cc=""):
     if 'hdfc' in comp_lower and re.search(r'standalone\s+motor\s+own\s+damage\s+cover\s*-\s*private\s+car', low):
         return "Motor - 4w SA OD", "Motor"
 
-    # ── SBI Misc D (POCMVMI) BEFORE generic commercial vehicle GVW bucket! ─
+    # ── SBI Misc D (POCMVMI) & 3W PCV BEFORE generic commercial vehicle GVW bucket! ─
     if 'sbi' in comp_lower and re.search(r'miscellaneous\s+vehicles|pocmvmi', low):
         is_misc_tp = bool(re.search(r'liability\s*(?:only|policy)|act\s*only|\btp\s*schedule\b', low)) and not bool(
             re.search(r'own\s+damage|package\s+policy', low)
         )
         return ("CV - Misc D SA Tp" if is_misc_tp else "CV - Misc D Package"), "Commercial"
+    if 'sbi' in comp_lower and re.search(r'passenger\s+carrying|\bpcv\b|auto\s*rickshaw|\bvikram\b', low) and re.search(r'3[\s\-]*wheeler|three[\s\-]*wheeler|\bpcv\b|auto\s*rickshaw|\bvikram\b', low):
+        is_pcv_tp = bool(re.search(r'liability\s*(?:only|policy)|act\s*only|\btp\s*schedule\b', low)) and not bool(
+            re.search(r'own\s+damage|package\s+policy', low)
+        )
+        return ("CV - 3w Pcv - SA Tp" if is_pcv_tp else "CV - 3w Pcv - Package"), "Commercial"
 
     # Ignore IRDA / GST / Company / Hospital / Certificate registration numbers when detecting Motor!
     low_no_irda = re.sub(
@@ -4095,7 +4117,8 @@ def get_sub_product(text, company, od, tp, model="", cc=""):
         return "Health - PA - GPG / PPG", "Health"
 
     if not has_vehicle and ('health' in low or 'mediclaim' in low or 'medicare' in low or 'super top' in low or 'top up' in low):
-        if 'super top' in low or 'top up' in low or 'top-up' in low:
+        # Only classify as Top-Up when product title/header explicitly states Top Up / Super Top Up (ignore wording/FAQ mentions)
+        if 'super top' in header_low or 'top up' in header_low or 'top-up' in header_low:
             return "Health -Top up / Super Top Up", "Health"
         if 'medicare select' in low or 'medicare premier' in low:
             return "Health - Medicare - Tata", "Health"
@@ -4603,16 +4626,30 @@ def get_age(text):
             y = int(m_dob.group(2))
             if 1920 <= y <= 2026:
                 return str(2026 - y)
+    # Strip Nominee lines so nominee age (e.g. 49/66) never overrides proposer/insured age!
+    age_txt = "\n".join(ln for ln in text.splitlines() if not re.search(r'\bnominee\b', ln, re.IGNORECASE))
+    is_floater = bool(re.search(r'\b(?:family\s+floater|floater)\b', age_txt, re.IGNORECASE))
+    if not is_floater:
+        m_ins_blk = re.search(r'(?:Insured|Proposer)\s+Details[\s\S]{0,400}?(?:DOB|Date\s+of\s+Birth|Age)[^\d\n]{0,15}(\d{1,2}[/\-]\d{1,2}[/\-](\d{4})|\d{1,3})\b', age_txt, re.IGNORECASE)
+        if m_ins_blk:
+            if m_ins_blk.group(2):
+                y = int(m_ins_blk.group(2))
+                if 1920 <= y <= 2026:
+                    return str(2026 - y)
+            else:
+                a_i = int(m_ins_blk.group(1))
+                if 1 <= a_i <= 100:
+                    return str(a_i)
     ages = []
-    for m in re.finditer(r'\b(?:Age|AGE)\s*[:\-\/]?\s*(\d{1,3})\b', text):
+    for m in re.finditer(r'\b(?:Age|AGE)\s*[:\-\/]?\s*(\d{1,3})\b', age_txt):
         a = int(m.group(1))
         if 1 <= a <= 100:
             ages.append(a)
-    for m in re.finditer(r'\b(\d{1,3})\s*(?:Yrs?|Years?|Y)\b', text, re.IGNORECASE):
+    for m in re.finditer(r'\b(\d{1,3})\s*(?:Yrs?|Years?|Y)\b', age_txt, re.IGNORECASE):
         a = int(m.group(1))
         if 1 <= a <= 100:
             ages.append(a)
-    for m in re.finditer(r'\b\d{1,2}[\/\-]\d{1,2}[\/\-](\d{4})\b', text):
+    for m in re.finditer(r'\b\d{1,2}[\/\-]\d{1,2}[\/\-](\d{4})\b', age_txt):
         y = int(m.group(1))
         if 1920 <= y <= 2026:
             calc_age = 2026 - y
