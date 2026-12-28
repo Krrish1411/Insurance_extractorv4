@@ -755,6 +755,13 @@ def get_expiry(text, company, start_date=None, pages=None):
 
     def _valid_exp(cand_str):
         d = fmt_date(cand_str)
+        if not d:
+            for _bfmt in ("%B %d, %Y", "%B %d %Y"):
+                try:
+                    d = datetime.strptime(str(cand_str).strip(), _bfmt).strftime("%d/%m/%Y")
+                    break
+                except Exception:
+                    pass
         if not d or not re.match(r'^\d{2}/\d{2}/\d{4}$', d):
             return None
         e_dt = _parse_dmy_dt(d)
@@ -810,6 +817,13 @@ def get_expiry(text, company, start_date=None, pages=None):
         if m_ch:
             d = _valid_exp(m_ch.group(1))
             if d: return d
+        m_ch2 = re.search(r'Period\s+of\s+Insurance[^\n]{0,80}?to\s+(?:Midnight\s+of\s+)?(\d{2}/\d{2}/\d{4})', clean, re.IGNORECASE)
+        if m_ch2:
+            d = _valid_exp(m_ch2.group(1))
+            if d: return d
+        ch_dates = [d for hit in re.findall(r'\b(\d{2}/\d{2}/\d{4})\b', clean[:3500]) if (d := _valid_exp(hit))]
+        if ch_dates:
+            return max(ch_dates, key=_parse_dmy_dt)
 
     # HDFC Health spaceless: "forperiodof23/12/2026\nto 22/12/2027"
     if 'hdfc' in (company or '').lower():
@@ -818,17 +832,24 @@ def get_expiry(text, company, start_date=None, pages=None):
             d = _valid_exp(m_hd.group(1))
             if d: return d
 
-    # ICICI Health: "Policy End Date & Time ... Dec 24, 2027" (iterate all matches to skip truncated lines)
+    # ICICI Health: "Policy End Date & Time ... December 24, 2027" (iterate all matches to skip truncated lines)
     if 'icici' in (company or '').lower():
-        for m_ih in re.finditer(r'Policy\s+End\s+Date\s*(?:&\s*Time)?[^\n]{0,60}?([A-Za-z]{3,9}\s+\d{1,2},\s*\d{4}|\d{2}[-/][A-Za-z]{3}[-/]\d{4}|\d{2}/\d{2}/\d{4})', clean, re.IGNORECASE):
+        for m_ih in re.finditer(r'Policy\s+End\s+Date\s*(?:&\s*Time)?[^\n]{0,120}?([A-Za-z]{3,9}\s+\d{1,2},?\s*\d{4}|\d{2}[-/][A-Za-z]{3}[-/]\d{4}|\d{2}/\d{2}/\d{4})', clean, re.IGNORECASE):
             d = _valid_exp(m_ih.group(1))
             if d: return d
 
     # Go Digit Snapshot: "30-Dec-2026 -\n... 29-Dec-2027"
     if 'digit' in (company or '').lower():
-        m_gd_range = re.search(r'\d{1,2}-[A-Za-z]{3}-\d{4}\s*-\s*(?:\n[^\n]{0,120})?\b(\d{1,2}-[A-Za-z]{3}-\d{4})\b', clean)
+        m_gd_range = re.search(
+            r'\b\d{1,2}-[A-Za-z]{3}-\d{4}\s*[-–to]+\s*\n?\s*(\d{1,2}-[A-Za-z]{3}-\d{4})\b',
+            clean, re.IGNORECASE
+        )
         if m_gd_range:
             d = _valid_exp(m_gd_range.group(1))
+            if d: return d
+        m_gd_range2 = re.search(r'\d{1,2}-[A-Za-z]{3}-\d{4}\s*-\s*(?:\n[^\n]{0,120})?\b(\d{1,2}-[A-Za-z]{3}-\d{4})\b', clean)
+        if m_gd_range2:
+            d = _valid_exp(m_gd_range2.group(1))
             if d: return d
 
     # Travel: "Period of Travel From: 29/11/2026 ... To: 07/12/2026" (strictly Travel + single line, NEVER skip across document!)
@@ -887,9 +908,9 @@ def get_expiry(text, company, start_date=None, pages=None):
         for hit in re.findall(r'\b(\d{1,2}-[A-Za-z]{3}-\d{4})\s+(?:[A-Za-z]{1,3}\s+)?\d{2}:\d{2}:\d{2}\b', clean):
             d = _valid_exp(hit)
             if d: return d
-        for hit in re.findall(r'\b(\d{1,2}-[A-Za-z]{3}-\d{4})\b', clean):
-            d = _valid_exp(hit)
-            if d: return d
+        gd_valid = [d for hit in re.findall(r'\b(\d{1,2}-[A-Za-z]{3}-\d{4})\b', clean) if (d := _valid_exp(hit))]
+        if gd_valid:
+            return max(gd_valid, key=_parse_dmy_dt)
 
     if 'bajaj' in (company or '').lower():
         b_clean = "\n".join(
@@ -2135,6 +2156,25 @@ def get_idv(text, company):
             if v and int(v) >= 10000:
                 return v
 
+    # Zuno (checked BEFORE generic/Tata/Bajaj row regexes so rightmost Total IDV is always returned!)
+    if 'zuno' in comp_lower:
+        m_z_line = re.search(r'(?:1\s*st\s*Year|Year\s*1|\bYear)\s+.*₹.*', text, re.IGNORECASE)
+        if m_z_line:
+            amounts = [clean_amount(x) for x in re.findall(r'₹\s*([\d,]+\.?\d*)', m_z_line.group(0))]
+            valid = [v for v in amounts if v and int(v) > 1000]
+            if valid:
+                return valid[-1]
+
+    # Cholamandalam: "Total Value (Rs): 253323" (checked BEFORE generic/Tata/Bajaj row regexes!)
+    if 'cholamandalam' in comp_lower:
+        m_ch_idv = re.search(r'Total\s+Value\s*\(\s*Rs\.?\s*\)\s*:?\s*([\d,]+(?:\.\d{2})?)', text, re.IGNORECASE)
+        if not m_ch_idv:
+            m_ch_idv = re.search(r'Total\s+Value\s*(?:\(Rs\))?\s*:?\s*([\d,]+(?:\.\d{2})?)', text, re.IGNORECASE)
+        if not m_ch_idv:
+            m_ch_idv = re.search(r'IDV\s*\(\s*Insured\s+Declared\s+Value\s*\)[^\d\n]{0,20}([\d,]{5,9})', text, re.IGNORECASE)
+        if m_ch_idv:
+            return clean_amount(m_ch_idv.group(1))
+
     # Zuno: "1st Year  ₹ 4,46,310.00 ₹ 0.00  ... ₹ 4,51,314.00" (tolerate wrapped "1st" -> "Year  ₹ ...")
     # Total IDV is the LAST ₹ amount on the "1st Year" / "Year" line
     m_z_line = re.search(r'(?:1\s*st\s*Year|Year\s*1|\bYear)\s+.*₹.*', text, re.IGNORECASE)
@@ -2346,6 +2386,14 @@ def get_idv(text, company):
 def get_sum_insured(text):
     low = (text or "").lower()
 
+    # Oriental Individual Health FIRST (never match 6-digit Issue Office Code 141500!)
+    if 'oriental' in low:
+        m_or_si = re.search(r'(?:Plan\s+Sum\s+Insured\s*:\s*|Sum\s+Insured\s*\(INR\)[^\n]*\n[^\n]*?\b|Self\s+)([\d,]{5,10})\b', text, re.IGNORECASE)
+        if m_or_si:
+            cand_or = clean_amount(m_or_si.group(1))
+            if cand_or and cand_or != '141500' and int(cand_or) >= 50000:
+                return cand_or
+
     # Bajaj Hospital Cash Daily Allowance: "Per Day Benefit  No. of Days  Sum Insured  Premium" -> "2500  30  75000  800"
     if 'hospital cash' in low:
         m_hc = re.search(r'^\s*.+?\s+\d{1,3}\s+(\d{4,7})\s+\d{2,6}\s+(?:Self|Spouse|Son|Daughter|Father|Mother)\b', text, re.MULTILINE | re.IGNORECASE)
@@ -2540,6 +2588,8 @@ def get_sum_insured(text):
         m = re.search(pat, text, re.IGNORECASE)
         if m:
             v = clean_amount(m.group(1))
+            if v == '141500':
+                continue
             try:
                 if int(v) > 1000:
                     return v
@@ -2713,37 +2763,57 @@ def get_premiums(text, company, pages=None, col_text=""):
     if 'liberty' in comp_lower:
         norm_col = src_col.replace('\xad', '-')
         norm_txt = text.replace('\xad', '-')
-        m_od = re.search(r'(?:TOTAL\s+)?(?:OWN[\-\s]*DAMAGE|OD)\s+PREMIUM\s*(?:\(?A\)?)?[^\d\n]{0,30}([\d,]+\.\d{2})', norm_col, re.I) or \
-               re.search(r'(?:TOTAL\s+)?(?:OWN[\-\s]*DAMAGE|OD)\s+PREMIUM\s*(?:\(?A\)?)?[^\d\n]{0,30}([\d,]+\.\d{2})', norm_txt, re.I)
-        if m_od:
-            od_val = float(m_od.group(1).replace(',', ''))
-            m_add = re.search(r'TOTAL\s+ADD[\-\s]*ON\s+COVER\s+PREMIUM\s*(?:\(?C\)?)?[^\d\n]{0,30}([\d,]+\.\d{2})', norm_txt, re.I)
-            if m_add:
-                od_val += float(m_add.group(1).replace(',', ''))
-            r['od'] = str(int(round(od_val)))
+        ltxt = norm_txt
+        m_od_exact_a = re.search(r'TOTAL\s+OWN[\-\s]+DAMAGE\s+PREMIUM\s*\(\s*A\s*\)\s+([\d,]+\.?\d*)', ltxt, re.I)
+        if m_od_exact_a:
+            r['od'] = clean_amount(m_od_exact_a.group(1))
+        else:
+            m_od = re.search(r'(?:TOTAL\s+)?(?:OWN[\-\s]*DAMAGE|OD)\s+PREMIUM\s*(?:\(?A\)?)?[^\d\n]{0,30}([\d,]+\.\d{2})', norm_col, re.I) or \
+                   re.search(r'(?:TOTAL\s+)?(?:OWN[\-\s]*DAMAGE|OD)\s+PREMIUM\s*(?:\(?A\)?)?[^\d\n]{0,30}([\d,]+\.\d{2})', ltxt, re.I)
+            if m_od:
+                od_val = float(m_od.group(1).replace(',', ''))
+                m_add = re.search(r'TOTAL\s+ADD[\-\s]*ON\s+COVER\s+PREMIUM\s*(?:\(?C\)?)?[^\d\n]{0,30}([\d,]+\.\d{2})', ltxt, re.I)
+                if m_add:
+                    od_val += float(m_add.group(1).replace(',', ''))
+                r['od'] = str(int(round(od_val)))
         m_tp = re.search(r'(?:TOTAL\s+)?(?:LIABILITY|THIRD[\-\s]*PARTY|TP)\s+PREMIUM\s*(?:\(?B\)?)?[^\d\n]{0,30}([\d,]+\.\d{2})', norm_col, re.I) or \
-               re.search(r'(?:TOTAL\s+)?(?:LIABILITY|THIRD[\-\s]*PARTY|TP)\s+PREMIUM\s*(?:\(?B\)?)?[^\d\n]{0,30}([\d,]+\.\d{2})', norm_txt, re.I)
+               re.search(r'(?:TOTAL\s+)?(?:LIABILITY|THIRD[\-\s]*PARTY|TP)\s+PREMIUM\s*(?:\(?B\)?)?[^\d\n]{0,30}([\d,]+\.\d{2})', ltxt, re.I)
         if m_tp:
             tp_val = float(m_tp.group(1).replace(',', ''))
-            m_pa = re.search(r'PA\s+to\s+Owner\s+Driver\s*(?:\(?D\)?)?[^\d\n]{0,30}([\d,]+\.\d{2})', norm_txt, re.I)
+            m_pa = re.search(r'PA\s+to\s+Owner\s+Driver\s*(?:\(?D\)?)?[^\d\n]{0,30}([\d,]+\.\d{2})', ltxt, re.I)
             if m_pa:
                 tp_val += float(m_pa.group(1).replace(',', ''))
             r['tp'] = str(int(round(tp_val)))
         m_net = re.search(r'(?:Total\s+)?(?:Package|Net)\s+Premium\s*(?:\(A\+B\))?[^\d\n]{0,35}([\d,]+\.\d{2})', norm_col, re.I) or \
-                re.search(r'(?:Total\s+)?(?:Package|Net)\s+Premium\s*(?:\(A\+B\))?[^\d\n]{0,35}([\d,]+\.\d{2})', norm_txt, re.I)
+                re.search(r'(?:Total\s+)?(?:Package|Net)\s+Premium\s*(?:\(A\+B\))?[^\d\n]{0,35}([\d,]+\.\d{2})', ltxt, re.I)
         if m_net:
             r['net'] = clean_amount(m_net.group(1))
         m_tot = re.search(r'(?:TOTAL\s+POLICY\s+PREMIUM|Total\s+Payable|Final\s+Premium)[^\d\n]{0,30}([\d,]+\.\d{2})', norm_col, re.I) or \
-                re.search(r'(?:TOTAL\s+POLICY\s+PREMIUM|Total\s+Payable|Final\s+Premium)[^\d\n]{0,30}([\d,]+\.\d{2})', norm_txt, re.I)
+                re.search(r'(?:TOTAL\s+POLICY\s+PREMIUM|Total\s+Payable|Final\s+Premium)[^\d\n]{0,30}([\d,]+\.\d{2})', ltxt, re.I)
         if m_tot:
             r['gross'] = clean_amount(m_tot.group(1))
-        # Liberty 4-Section Motor: include Section III PA (C) in TP
-        m_lpa3 = re.search(r'TOTAL\s+PERSONAL\s+ACCIDENT\s*\(SECTION\s+III\)\s*PREMIUM\s*\(C\)\s*([\d,]+\.\d{2})', norm_txt, re.I)
-        if m_lpa3 and r['tp']:
-            r['tp'] = str(int(round(safe_float(r['tp']) + safe_float(m_lpa3.group(1)))))
-            if r['net'] and safe_float(r['net']) > safe_float(r['tp']):
-                r['od'] = str(int(round(safe_float(r['net']) - safe_float(r['tp']))))
-        if re.search(r'super\s+top|top\s*up|top\-up', norm_txt, re.I) and r['gross'] and r['net']:
+        # Liberty 4-Section Motor (13706): Section I + II + III -> TP, OD = Net - TP
+        if re.search(r'SECTION\s+I\s*[-–]\s*LIABILITY\s+TO\s+THIRD\s+PARTIES', ltxt, re.I) and re.search(r'Section\s+IV\s*[-–]\s*LOSS\s+OF\s+OR\s+DAMAGE', ltxt, re.I):
+            m_l1 = re.search(r'TOTAL\s+LIABILITY\s+TO\s+THIRD\s+PARTIES\s*\(MANDATORY\)\s*\(SECTION\s+I\)\s*([\d,]+\.?\d*)', ltxt, re.I)
+            m_l2 = re.search(r'TOTAL\s+LEGAL\s+LIABILITY[^\d\n]{0,40}([\d,]+\.?\d*)', ltxt, re.I)
+            m_l3 = re.search(r'TOTAL\s+PERSONAL\s+ACCIDENT\s*\(SECTION\s+III\)\s*PREMIUM\s*\(C\)\s*([\d,]+\.?\d*)', ltxt, re.I)
+            tp4_l = sum(safe_float(m.group(1)) for m in (m_l1, m_l2, m_l3) if m)
+            if tp4_l > 0:
+                r['tp'] = str(int(round(tp4_l)))
+                if r['net'] and safe_float(r['net']) > tp4_l:
+                    r['od'] = str(int(round(safe_float(r['net']) - tp4_l)))
+        else:
+            # Liberty 4-Section Motor: include Section III PA (C) in TP
+            m_lpa3 = re.search(r'TOTAL\s+PERSONAL\s+ACCIDENT\s*\(SECTION\s+III\)\s*PREMIUM\s*\(C\)\s*([\d,]+\.\d{2})', ltxt, re.I)
+            if m_lpa3 and r['tp']:
+                r['tp'] = str(int(round(safe_float(r['tp']) + safe_float(m_lpa3.group(1)))))
+                if r['net'] and safe_float(r['net']) > safe_float(r['tp']):
+                    r['od'] = str(int(round(safe_float(r['net']) - safe_float(r['tp']))))
+        # Liberty Motor (13512): derive TP = Net - OD when OD (A) and Net are known
+        if m_od_exact_a and r['net'] and r['od'] and safe_float(r['net']) > safe_float(r['od']):
+            r['tp'] = str(int(round(safe_float(r['net']) - safe_float(r['od']))))
+        # Liberty Health Top-Up Stamp Duty (13540, 13737): independent of sub_prod
+        if (re.search(r'Stamp\s+Duty\s+500\.00', ltxt, re.I) or re.search(r'super\s+top|top\s*up|top\-up', ltxt, re.I)) and r['gross'] and r['net']:
             if abs((safe_float(r['net']) + 500.0) - safe_float(r['gross'])) <= 5.0:
                 r['net'] = r['gross']
 
@@ -2754,15 +2824,23 @@ def get_premiums(text, company, pages=None, col_text=""):
         if m_od_a:
             od_sum = float(m_od_a.group(1).replace(',', '')) + (float(m_od_a1.group(1).replace(',', '')) if m_od_a1 else 0.0)
             r['od'] = str(int(round(od_sum)))
+        else:
+            m_od_tot_a = re.search(r'TOTAL\s*\(\s*A\s*\)\s+([\d,]+\.\d{2})', text, re.I)
+            if m_od_tot_a:
+                r['od'] = clean_amount(m_od_tot_a.group(1))
         m_tp = re.search(r'TOTAL\s+PREMIUM\s*\(B\)\s+([\d,]+\.?\d*)', text, re.I)
         m_tp_c = re.search(r'TOTAL\s+PREMIUM\s*\(C\)\s+([\d,]+\.?\d*)', text, re.I)
         if m_tp:
             tp_sum = float(m_tp.group(1).replace(',', '')) + (float(m_tp_c.group(1).replace(',', '')) if m_tp_c else 0.0)
             r['tp'] = str(int(round(tp_sum)))
+        m_cons = re.search(r'TOTAL\s+CONSIDERATION\s+([\d,]+\.\d{2})', text, re.I)
         m_net = re.search(r'TOTAL\s+PREMIUM\s*\(A\+B\+C\+A1\)\s+([\d,]+\.?\d*)', text, re.I) or \
                 re.search(r'TOTAL\s*\(A\+B\+C\+E\)\s+([\d,]+\.?\d*)', text, re.I) or \
-                re.search(r'TOTAL\s+CONSIDERATION\s+([\d,]+\.?\d*)', text, re.I)
-        if m_net: r['net'] = clean_amount(m_net.group(1))
+                m_cons
+        if m_cons and safe_float(m_cons.group(1)) > safe_float(r['od']):
+            r['net'] = clean_amount(m_cons.group(1))
+        elif m_net:
+            r['net'] = clean_amount(m_net.group(1))
         if not r['od']:
             m_ch_od_raw = re.search(r'Own\s+Damage\s+Premium\s+([\d,]+\.?\d*)', text, re.I)
             m_ch_ebd = re.search(r'Experience\s+Based\s+Discount\s+[-–]?\s*([\d,]+\.?\d*)', text, re.I)
@@ -2772,6 +2850,8 @@ def get_premiums(text, company, pages=None, col_text=""):
                     r['od'] = str(int(round(diff_ch)))
         if not r['od'] and r['net'] and r['tp'] and safe_float(r['net']) > safe_float(r['tp']):
             r['od'] = str(int(round(safe_float(r['net']) - safe_float(r['tp']))))
+        if r['net'] and r['od'] and (not r['tp'] or safe_float(r['tp']) < safe_float(r['net']) - safe_float(r['od'])):
+            r['tp'] = str(int(round(safe_float(r['net']) - safe_float(r['od']))))
         if not r['net'] and r['od'] and r['tp']:
             r['net'] = str(int(round(safe_float(r['od']) + safe_float(r['tp']))))
         m_tot = re.search(r'TOTAL\s+AMOUNT\s+Rs\.?\s*([\d,]+\.?\d*)', text, re.I) or \
@@ -3116,7 +3196,7 @@ def get_premiums(text, company, pages=None, col_text=""):
                 if not m_gross:
                     m_gross = re.search(r'(?:Total\s+Premium\s+inclusive\s+Tax|\*Total\s+Premium|Total\s+Amount|Total\s+Premium)\s*(?:\(INR\)|\(₹\)|\(Rs\.?\)|INR|₹|Rs\.?)?\s*:?\s*([\d,]{3,}\.?\d*)', isrc, re.IGNORECASE)
                 if m_gross: r['gross'] = clean_amount(m_gross.group(1))
-        if not r['net'] and not r['gross'] and re.search(r'Basic\s+Premium\s+Stamp\s+Duty', text, re.I):
+        if not r['net'] and not r['gross'] and re.search(r'Basic\s+Premium[^\n]*Stamp\s+Duty', text, re.I):
             m_ibp = re.search(r'Basic\s+Premium[^\n]*\n\s*([\d,]+\.\d{2})', text, re.I)
             if m_ibp:
                 r['net'] = clean_amount(m_ibp.group(1))
@@ -3341,7 +3421,7 @@ def get_sub_product(text, company, od, tp, model="", cc=""):
         low[:2500]
     ))
     # Explicit Compulsory PA Owner-Insured standalone motor PA policy (Bajaj 13511, etc.)
-    if re.search(r'compulsory\s+personal\s+accident\s+(?:cover\s+)?for\s+owner[\s\-]+(?:insured|driver)', low[:6000]) and not re.search(r'package\s+policy|liability\s+only\s+policy|own\s+damage', low[:1500]):
+    if re.search(r'compulsory\s+personal\s+accident\s+(?:cover\s+)?for\s+owner[\s\-]+(?:insured|driver)', low[:6000]) and not re.search(r'package\s+policy|liability\s+only\s+policy|third\s+party\s+liability|own\s+damage', low[:6000]):
         return "Motor - PA", "Motor"
 
     # ── Travel / Health / SME Dwelling & Fire detection FIRST ─────────────
@@ -3437,9 +3517,11 @@ def get_sub_product(text, company, od, tp, model="", cc=""):
         is_cv_tp = bool(re.search(r'liability\s*(?:only|policy)|act\s*only|\btp\s*schedule\b', low)) and not bool(
             re.search(r'own\s+damage\s+policy\s+period|od\s+total|package\s+policy|goods\s+carrying.*?package', low)
         )
-        # Check 3W GCV explicitly (never match bare \bape\b across full PDF wording)
-        if re.search(r'three[\s\-]*wheeler|3[\s\-]*wheeler|goods\s+carrying\s+3w|\b3w\s+gcv\b', low[:2000]) or (
-            re.search(r'goods\s+carrying|gcv', low[:2000]) and re.search(r'\b(?:ape|piaggio|atul|bajaj\s+re)\b', model_low)
+        # Check 3W GCV explicitly (never match "other than three wheeler" or bare \bape\b across full PDF wording)
+        is_other_than_3w = bool(re.search(r'other\s+than\s+(?:three|3)[\s\-]*wheeler', low[:2500]))
+        if not is_other_than_3w and (
+            re.search(r'three[\s\-]*wheeler|3[\s\-]*wheeler|goods\s+carrying\s+3w|\b3w\s+gcv\b', low[:2000])
+            or (re.search(r'goods\s+carrying|gcv', low[:2000]) and re.search(r'\b(?:ape|piaggio|atul|bajaj\s+re|vikram)\b', model_low))
         ):
             return ("CV - 3w Gcv Tp" if is_cv_tp else "CV - 3w Gcv Package"), "Commercial"
         # Extract GVW robustly (including Universal Sompo & Shriram)
@@ -4070,6 +4152,8 @@ def extract_all(pdf_path):
 
     # Reconcile OD, TP, Net, Gross premiums (Health defaults to 0% GST -> net = gross = comm_pre)
     prems = reconcile_premiums(sub_prod, prod, prems, text=text)
+    if (sub_prod or '').lower() == 'motor - pa' and not prems.get('od') and prems.get('net') and 'bajaj' in (company or '').lower():
+        prems['od'] = prems['net']
     if od_tp_saod_conflict:
         sub_prod = PENDING
     if 'sa tp' in (sub_prod or '').lower():
