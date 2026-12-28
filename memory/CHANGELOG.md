@@ -2,6 +2,16 @@
 
 *(Keep only the latest 10 entries; newest at top.)*
 
+## 2026-12-28 (12) — Hotfix Phase 2: `AUDIT_RULES.md`, Calibrated Prompts & HTML Workbench
+- **Permanent Rulebook (`memory/AUDIT_RULES.md`):** Locked financial/math tolerances (`₹5` rounding, `<= ₹200` Excel `OD + TP`, 3W/CV Portal GST exception, 15/12/2026 Tata AIG `Others (D)` cutoff), Schedule-only/Package NCB rules, Mail-priority Fuel split, Portal dropdown flexibility, Pending/Endorsement info tags, and HTML Workbench requirements.
+- **Prompt Calibration (`core/ai_audit_engine.py`):** Wired `memory/AUDIT_RULES.md` into `_render_batch_prompt_md()`, `get_commander_prompt_text()`, and the Subagent Task Template.
+- **HTML Report Workbench (`core/ai_audit_engine.py`):** Upgraded `export_audit_report_html()` with Gmail Subject + safe `http(s)` `📧 Open Mail` link, 1-click Local `📄 PDF` link, per-row `⏳ Pending` / `✅ Fixed` / `👍 Accepted` selector + Operator Note textarea persisted in `localStorage` (`audit_notes_<run_id>`), subtle green/blue row tinting, and `💾 Export Notes JSON` / `📂 Import Notes JSON` buttons.
+
+## 2026-12-28 (11) — Hotfix Phase 1: Numeric Zero, `PETROL/CNG` Split & Schedule-Only NCB
+- **Benchmark Zero Guard (`core/benchmark_engine.py`):** Replaced `val or ""` with explicit `if val is None:` in `_to_num_str()` and `_norm_text()` so numeric `0` (`NCB = 0`, `OD = 0`, `TP = 0`) is preserved as `"0"` instead of becoming blank `""`.
+- **Bi-Fuel Mail Split (`core/mail_parser.py`):** Initialized `"portal_fuel_hint": ""` in the default result dict (fixed `KeyError` on non-bifuel subjects like `CNG`) and kept `PETROL/CNG`-style tokens intact before splitting remaining `/` tokens (like `PETROL/SCOOTER`).
+- **Schedule-Only NCB (`extract_policy_v2.py`):** Updated `get_ncb(text, company="", pages=None)` (supporting both bbox dict pages via `clean_horizontal_text()` and plain string lists), restricted Tata AIG NCB lookup to the first 2 pages, blocked `Bonus Discount` on Commercial Vehicle documents, expanded `clean_ncb` boilerplate filters, and passed `company`/`pages` from `extract_all()`.
+
 ## 2026-12-28 (10) — Upgrade: Dynamic AI Audit Suite, Batch-34 Fix, Travel Multi-Entry Sync & Reports
 - **Gmail Multi-Entry Travel UID Sync (`extension/gmail/audit.js`):** Fixed recursive `setAuditCache()` bug, added `getExpectedEntryCount()` + `isTravelOrMultiEntrySubject()` + `extractUniqueIdsFromMessageText()` (captures `NAME = UID` replies up to 50 lines while rejecting `CO`/`IDV`/`NET`/financial keys), full-thread multi-reply scan, partial multi-entry warnings, and `multi_entry_count` / `sibling_uids` metadata.
 - **Async Batch Builder & Reports (`core/ai_audit_engine.py`, `routes/ai_audit_routes.py`):** Added per-PDF `try/except` fault isolation (`extractor_error` + `needs_pdf_vision`), stale batch cleanup (preserving `results/`), thread-safe async job manager + `GET /build-progress`, `GET /commander-prompt` (`wave_size` 2–4 with Multi-Entry Travel rule), `insurer_summary`, and `GET /export-report?format=xlsx|html` (styled 5-sheet Excel + XSS-escaped printable HTML).
@@ -36,11 +46,3 @@
 - **HTML `.xls` Support (`compare_excel/compare_excels.py`):** Added repo root to `sys.path`, imported `parse_html_xls` from `core.day_end_verifier`, extended `_find_two_excels()` to discover both `*.xlsx` and `*.xls`, and loaded `.xls` files into the same `(sname, headers, records)` shape while leaving `.xlsx` handling unchanged.
 - **Dead Stubs Removed (`core/insurers/`):** Removed 5 unused placeholder files (`bajaj.py`, `godigit.py`, `hdfc_icici.py`, `tata_aig.py`, `others.py`) and `__init__.py` after confirming zero imports; updated `memory/PROJECT_MAP.md`.
 - **Verification:** `PARSE_HTML_XLS_WIRED_OK`, `CORE_INSURERS_REMOVED_OK`, `XLS_SMOKE_TEST_OK`, `test_system.py` (11/11 PASS), `test_accuracy.py` (12/12 PASS), **`CACHED_PDFS_CHECKED=333 | DIFF_COUNT=0` (`ZERO_DIFF_GATE_PASSED`)**.
-
-## 2026-12-28 (2) — Phase 2: Error-Logging Labels & Bare-Except Cleanup
-- **Fixed Log Labels (`core/session_manager.py`):** Replaced 5 copy-pasted `"session_manager._restore_from_sqlite"` strings with accurate labels matching each enclosing method (`_persist_session_log.json`, `_persist_session_log.sqlite`, `_log_correction`, `clear_session`, `_generate_report_pdf`).
-- **Extractor Safety (`extract_policy_v2.py`):** Wired `log_error("extract_policy_v2.extract_text", exc2, detail=...)` when the fallback `pdftotext` call fails, and replaced all 3 bare `except:` blocks with `except (ValueError, TypeError):`.
-
-## 2026-12-28 — Phase 1: Privacy & PII Hygiene
-- **Externalized Overrides (`extract_policy_v2.py`, gitignored `data/intermediary_overrides.json`):** Added cached `_load_intermediary_overrides()` helper and moved live Go Digit and Bajaj partner override rules out of tracked code into gitignored `data/intermediary_overrides.json` (100% identical local extraction).
-- **Scrubbed Hardcoded PII (`extract_policy_v2.py`, `test_system.py`, `test_accuracy.py`, `memory/STATE.md`, `memory/CHANGELOG.md`):** Replaced literal personal names/phones/emails/policy IDs in comments, tests, and memory logs with anonymized examples and dynamic `core.agent_db.agent_db.get_agent("TPA0134")` assertions.

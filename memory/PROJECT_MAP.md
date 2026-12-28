@@ -68,6 +68,7 @@ insurance_extractor_v4_beta/
 │   ├── WORKFLOW.md             # Operator profile & full step-by-step daily workflow
 │   ├── PROJECT_MAP.md          # Tech stack, folders & module connections
 │   ├── DO_NOT_BREAK.md         # Non-negotiable business, UX & safety rules
+│   ├── AUDIT_RULES.md          # Locked audit & verification tolerances and HTML workbench rules
 │   ├── STATE.md                # Current phase roadmap & next 3 tasks
 │   ├── DECISIONS.md            # 1-line architecture/business reasons
 │   └── CHANGELOG.md            # Last 10 verified change entries

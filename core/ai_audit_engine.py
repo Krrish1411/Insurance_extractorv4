@@ -668,7 +668,7 @@ def _render_batch_prompt_md(run_id, batch_id, batch_json_path, result_json_path,
     buckets = ", ".join(f"`{b}`" for b in FAULT_BUCKETS)
     return f"""# AI Audit Batch — `{run_id}` / `{batch_id}` ({item_count} Policies)
 
-1. **Read Rules First:** Read `memory/DO_NOT_BREAK.md` before auditing or editing anything (never break locked IRDAI OD/TP, COMM PRE, TP IDV, Package NCB=0, or 2W rules).
+1. **Read Rules First:** Read `memory/DO_NOT_BREAK.md` AND `memory/AUDIT_RULES.md` before auditing or editing anything (₹5 rounding tolerance, <= ₹200 Excel OD+TP tolerance, 15/12/2026 Tata AIG cutoff, 3W/CV Portal GST exception, Schedule-only NCB, Mail-priority Fuel split, Pending/Endorsement info tags).
 2. **Audit Every Policy (100% — No Skipping):** Open `{batch_json_path}` and inspect **all {item_count} policies** one by one. If `needs_pdf_vision: true` or `pdf_layout_text` is truncated, open `pdf_path` directly. Compare:
    - **PDF Ground Truth** vs. **Extractor (`extractor_out`)** vs. **Excel (`excel_row`)** vs. **MineInsu Portal (`portal_row`)** vs. **Gmail Subject (`gmail`)**.
    - Catch human typos in Gmail subjects intelligently (e.g. `JPG`→`LPG`, wrong `CO`, missing/wrong Add-on, NCB, IDV, OD, TP, Net, Total, Expiry, Policy No).
@@ -1000,7 +1000,7 @@ Orchestrate parallel **Read-Only Subagents** in waves of **`{ws}`** (safe for 8 
 ---
 
 ## Strict Guardrails (ZERO EXCEPTIONS)
-1. **Read Rules First:** Read `memory/DO_NOT_BREAK.md` before auditing or editing anything (IRDAI OD+TP==Net, COMM PRE, TP IDV blank in Excel / `0` on portal, TP NCB blank, Package NCB=`0`, 2W mapping, India DD/MM/YYYY dates).
+1. **Read Rules First:** Read `memory/DO_NOT_BREAK.md` AND `memory/AUDIT_RULES.md` before auditing or editing anything (IRDAI OD+TP==Net, COMM PRE, TP IDV blank in Excel / `0` on portal, TP NCB blank, Package NCB=`0`, 2W mapping, India DD/MM/YYYY dates, ₹5 rounding tolerance, <= ₹200 Excel OD+TP tolerance, 15/12/2026 Tata AIG cutoff, 3W/CV Portal GST exception, Schedule-only NCB, Mail-priority Fuel split, Pending/Endorsement info tags).
 2. **Subagents are 100% READ-ONLY on Code & Git:** Each subagent may ONLY read its `batch_XX.json` (and `pdf_path` if `needs_pdf_vision: true` or truncated) and write its single output file `{rdir}batch_XX_result.json`. Subagents must NEVER edit `extract_policy_v2.py` or run `git commit`.
 3. **Single-Writer Commander:** ONLY you (the Main Commander) may edit `extract_policy_v2.py`, run tests/zero-diff checks, update `memory/STATE.md` + `memory/CHANGELOG.md`, and run `git commit`.
 4. **100% Coverage (Shared-Bug Protection):** Never skip policies even if `Extractor == Excel == Portal`.
@@ -1023,7 +1023,7 @@ For each wave of up to `{ws}` batches from `PENDING_BATCHES`, invoke one Read-On
 > **Subagent Task Template:**
 > Audit **every single policy** in `{bdir}<BATCH_ID>.json` (inspect `pdf_path` directly if `needs_pdf_vision: true` or `pdf_layout_text` is truncated).
 > Compare **PDF Ground Truth** vs. **Extractor (`extractor_out`)** vs. **Excel (`excel_row`)** vs. **MineInsu Portal (`portal_row`)** vs. **Gmail Subject (`gmail`)**.
-> Remember the **Multi-Entry Travel Rule** (shared Gmail threads with `multi_entry_count > 1` are valid) and obey `memory/DO_NOT_BREAK.md`.
+> Remember the **Multi-Entry Travel Rule** (shared Gmail threads with `multi_entry_count > 1` are valid) and obey `memory/DO_NOT_BREAK.md` and `memory/AUDIT_RULES.md`.
 > Do NOT modify code or Git. Tag any extractor bug as `"EXTRACTOR_BUG_DEFERRED"` with exact insurer + field + root cause in `fix_summary`.
 > Write strict JSON to `{rdir}<BATCH_ID>_result.json`:
 > ```json
@@ -1244,14 +1244,46 @@ def export_audit_report_html(run_id):
         for r in ins_rows
     ) or "<tr><td colspan='11' class='empty'>No audited policies yet.</td></tr>"
 
-    action_trs = "".join(
-        f"<tr><td><code>{e(r['uid'])}</code></td><td>{e(r['insurer'])}</td>"
-        f"<td><b>{e(r['client_name'])}</b><br/><small>{e(r['policy_no'])}</small></td>"
-        f"<td><span class='badge b-{e(r['fault_bucket'])}'>{e(r['fault_bucket'])}</span></td>"
-        f"<td class='pre'>{e(_format_diffs_text(r.get('diffs')))}</td>"
-        f"<td>{e(r.get('fix_summary') or r.get('ai_verdict') or '-')}</td></tr>"
-        for r in action_rows
-    ) or "<tr><td colspan='6' class='empty'>No actionable mismatches!</td></tr>"
+    def _safe_http_url(url_val):
+        u = str(url_val or "").strip()
+        return u if u.startswith(("http://", "https://")) else ""
+
+    def _render_action_row(r):
+        uid_s = str(r.get("uid") or "")
+        gm_subj = str(r.get("gmail_subject") or "").strip() or "-"
+        gm_link = _safe_http_url(r.get("gmail_link"))
+        mail_btn = (
+            f"<br/><a class='mini-link' href='{e(gm_link)}' target='_blank' rel='noopener'>📧 Open Mail</a>"
+            if gm_link
+            else ""
+        )
+        pdf_btn = (
+            f"<br/><a class='mini-link' href='http://127.0.0.1:5052/api/ai-audit/pdf/{e(rid)}/{e(uid_s)}' target='_blank' rel='noopener'>📄 PDF</a>"
+            if uid_s
+            else ""
+        )
+        return (
+            f"<tr data-uid='{e(uid_s)}'>"
+            f"<td><code>{e(uid_s)}</code>{pdf_btn}</td>"
+            f"<td>{e(r['insurer'])}</td>"
+            f"<td><b>{e(r['client_name'])}</b><br/><small>{e(r['policy_no'])}</small></td>"
+            f"<td class='subj-cell'>{e(gm_subj)}{mail_btn}</td>"
+            f"<td><span class='badge b-{e(r['fault_bucket'])}'>{e(r['fault_bucket'])}</span></td>"
+            f"<td class='pre'>{e(_format_diffs_text(r.get('diffs')))}</td>"
+            f"<td>{e(r.get('fix_summary') or r.get('ai_verdict') or '-')}</td>"
+            f"<td class='op-cell'>"
+            f"<select class='op-status' data-uid='{e(uid_s)}'>"
+            f"<option value='pending'>⏳ Pending</option>"
+            f"<option value='fixed'>✅ Fixed</option>"
+            f"<option value='accepted'>👍 Accepted</option>"
+            f"</select>"
+            f"<textarea class='op-note' data-uid='{e(uid_s)}' rows='2' placeholder='Add operator note (e.g. Sent corrected CO in separate mail)...'></textarea>"
+            f"</td></tr>"
+        )
+
+    action_trs = "".join(_render_action_row(r) for r in action_rows) or (
+        "<tr><td colspan='8' class='empty'>No actionable mismatches!</td></tr>"
+    )
 
     fix_lis = "".join(
         f"<li><span class='badge b-{e(r['fault_bucket'])}'>{e(r['fault_bucket'])}</span> "
@@ -1269,6 +1301,9 @@ def export_audit_report_html(run_id):
         for r in sr.get("download_skipped", [])
     ) or "<tr><td colspan='6' class='empty'>No skipped rows.</td></tr>"
 
+    storage_key_js = json.dumps(f"audit_notes_{rid}")
+    export_fname_js = json.dumps(f"AI_Audit_Notes_{rid}.json")
+
     doc = f"""<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -1276,8 +1311,10 @@ def export_audit_report_html(run_id):
 <title>AI Audit Report — {e(rid)}</title>
 <style>
   body {{ font-family: system-ui, -apple-system, sans-serif; background:#F8FAFC; color:#0F172A; margin:0; padding:24px; line-height:1.45; }}
-  .hdr {{ display:flex; justify-content:space-between; align-items:center; border-bottom:2px solid #E2E8F0; padding-bottom:12px; margin-bottom:18px; }}
-  .btn {{ padding:7px 14px; border-radius:8px; border:1px solid #4F46E5; background:#4F46E5; color:#fff; font-weight:700; cursor:pointer; }}
+  .hdr {{ display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; border-bottom:2px solid #E2E8F0; padding-bottom:12px; margin-bottom:18px; }}
+  .hdr-actions {{ display:flex; gap:8px; flex-wrap:wrap; align-items:center; }}
+  .btn {{ padding:7px 14px; border-radius:8px; border:1px solid #4F46E5; background:#4F46E5; color:#fff; font-weight:700; cursor:pointer; font-size:12px; }}
+  .btn-secondary {{ background:#fff; color:#1E293B; border-color:#CBD5E1; }}
   .kpis {{ display:grid; grid-template-columns:repeat(6, minmax(0,1fr)); gap:10px; margin-bottom:20px; }}
   .kpi {{ background:#fff; border:1px solid #E2E8F0; border-radius:10px; padding:12px; }}
   .kpi .lbl {{ font-size:11px; color:#475569; text-transform:uppercase; font-weight:700; }}
@@ -1286,7 +1323,15 @@ def export_audit_report_html(run_id):
   table {{ width:100%; border-collapse:collapse; background:#fff; border:1px solid #E2E8F0; font-size:12px; }}
   th {{ background:#1E293B; color:#fff; text-align:left; padding:8px; font-size:11px; }}
   td {{ padding:8px; border-bottom:1px solid #E2E8F0; vertical-align:top; }}
+  tr.row-fixed td {{ background:#ECFDF5; }}
+  tr.row-accepted td {{ background:#EFF6FF; }}
   .pre {{ white-space:pre-wrap; font-size:11px; }}
+  .subj-cell {{ max-width:240px; word-break:break-word; font-size:11px; }}
+  .mini-link {{ display:inline-block; margin-top:4px; font-size:11px; font-weight:600; color:#4338CA; text-decoration:none; }}
+  .mini-link:hover {{ text-decoration:underline; }}
+  .op-cell {{ min-width:190px; }}
+  .op-status {{ width:100%; padding:4px 6px; border:1px solid #CBD5E1; border-radius:6px; font-size:11px; font-weight:600; background:#fff; margin-bottom:5px; }}
+  .op-note {{ width:100%; box-sizing:border-box; padding:5px 6px; border:1px solid #CBD5E1; border-radius:6px; font-size:11px; font-family:inherit; resize:vertical; background:#fff; }}
   .empty {{ text-align:center; color:#64748B; padding:16px; }}
   .badge {{ display:inline-block; padding:2px 7px; border-radius:999px; font-size:10px; font-weight:700; }}
   .b-ALL_CLEAN,.b-EXTRACTOR_FIXED {{ background:#DCFCE7; color:#166534; }}
@@ -1304,7 +1349,12 @@ def export_audit_report_html(run_id):
       <h1 style="margin:0; font-size:22px;">AI Audit Executive Report — {e(rid)}</h1>
       <div style="font-size:12px; color:#475569;">Excel: {e(st.get('excel_filename') or '-')} &bull; Generated: {e(datetime.now().strftime('%d/%m/%Y %H:%M'))}</div>
     </div>
-    <button class="btn no-print" onclick="window.print()">🖨️ Print / Save PDF</button>
+    <div class="hdr-actions no-print">
+      <button class="btn btn-secondary" id="exportNotesBtn" type="button">💾 Export Notes JSON</button>
+      <button class="btn btn-secondary" id="importNotesBtn" type="button">📂 Import Notes JSON</button>
+      <input type="file" id="importNotesInput" accept="application/json,.json" style="display:none;" />
+      <button class="btn" onclick="window.print()" type="button">🖨️ Print / Save PDF</button>
+    </div>
   </div>
   <div class="kpis">
     <div class="kpi"><div class="lbl">Audited</div><div class="val">{total_audited}</div></div>
@@ -1317,11 +1367,127 @@ def export_audit_report_html(run_id):
   <h2>Insurer-Wise Breakdown</h2>
   <table><thead><tr><th>Insurer</th><th>Total</th><th>Clean</th><th>Auto-Fixed</th><th>Deferred</th><th>Excel Err</th><th>Portal Diff</th><th>Gmail Diff</th><th>No Mail</th><th>Action Needed</th><th>Clean %</th></tr></thead><tbody>{ins_trs}</tbody></table>
   <h2>Actionable Mismatches ({len(action_rows)})</h2>
-  <table><thead><tr><th>UID</th><th>Insurer</th><th>Client / Policy</th><th>Bucket</th><th>Field Diffs</th><th>Note / Fix</th></tr></thead><tbody>{action_trs}</tbody></table>
+  <table><thead><tr><th>UID</th><th>Insurer</th><th>Client / Policy</th><th>Gmail Subject</th><th>Bucket</th><th>Field Diffs</th><th>Note / Fix</th><th>Operator Status &amp; Note</th></tr></thead><tbody>{action_trs}</tbody></table>
   <h2>Consolidated Extractor Fixes &amp; Deferred Bugs</h2>
   <ul style="background:#fff; border:1px solid #E2E8F0; border-radius:8px; padding:12px 28px; font-size:12px;">{fix_lis}</ul>
   <h2>Skipped &amp; Pending Appendix ({sr.get('total_skipped', 0)})</h2>
   <table><thead><tr><th>Stage</th><th>Row / UID</th><th>Client</th><th>Policy No</th><th>Insurer</th><th>Reason</th></tr></thead><tbody>{skip_trs}</tbody></table>
+  <script>
+  (function () {{
+    var STORAGE_KEY = {storage_key_js};
+    var EXPORT_NAME = {export_fname_js};
+
+    function loadState() {{
+      try {{
+        var raw = localStorage.getItem(STORAGE_KEY);
+        var parsed = raw ? JSON.parse(raw) : {{}};
+        return (parsed && typeof parsed === "object" && !Array.isArray(parsed)) ? parsed : {{}};
+      }} catch (_e) {{
+        return {{}};
+      }}
+    }}
+
+    function saveState(state) {{
+      try {{
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      }} catch (_e) {{}}
+    }}
+
+    function applyRowStyle(tr, status) {{
+      if (!tr) return;
+      tr.classList.remove("row-fixed", "row-accepted");
+      if (status === "fixed") tr.classList.add("row-fixed");
+      else if (status === "accepted") tr.classList.add("row-accepted");
+    }}
+
+    function renderAll(state) {{
+      document.querySelectorAll(".op-status").forEach(function (sel) {{
+        var uid = sel.getAttribute("data-uid") || "";
+        var entry = state[uid] || {{}};
+        var st = (entry.status === "fixed" || entry.status === "accepted") ? entry.status : "pending";
+        sel.value = st;
+        applyRowStyle(sel.closest("tr"), st);
+      }});
+      document.querySelectorAll(".op-note").forEach(function (ta) {{
+        var uid = ta.getAttribute("data-uid") || "";
+        var entry = state[uid] || {{}};
+        ta.value = (typeof entry.note === "string") ? entry.note : "";
+      }});
+    }}
+
+    var state = loadState();
+    renderAll(state);
+
+    document.querySelectorAll(".op-status").forEach(function (sel) {{
+      sel.addEventListener("change", function () {{
+        var uid = sel.getAttribute("data-uid") || "";
+        if (!uid) return;
+        if (!state[uid] || typeof state[uid] !== "object") state[uid] = {{ status: "pending", note: "" }};
+        state[uid].status = sel.value;
+        saveState(state);
+        applyRowStyle(sel.closest("tr"), sel.value);
+      }});
+    }});
+
+    document.querySelectorAll(".op-note").forEach(function (ta) {{
+      ta.addEventListener("input", function () {{
+        var uid = ta.getAttribute("data-uid") || "";
+        if (!uid) return;
+        if (!state[uid] || typeof state[uid] !== "object") state[uid] = {{ status: "pending", note: "" }};
+        state[uid].note = ta.value;
+        saveState(state);
+      }});
+    }});
+
+    var exportBtn = document.getElementById("exportNotesBtn");
+    if (exportBtn) {{
+      exportBtn.addEventListener("click", function () {{
+        var blob = new Blob([JSON.stringify(state, null, 2)], {{ type: "application/json" }});
+        var url = URL.createObjectURL(blob);
+        var a = document.createElement("a");
+        a.href = url;
+        a.download = EXPORT_NAME;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(function () {{ URL.revokeObjectURL(url); }}, 1000);
+      }});
+    }}
+
+    var importBtn = document.getElementById("importNotesBtn");
+    var importInput = document.getElementById("importNotesInput");
+    if (importBtn && importInput) {{
+      importBtn.addEventListener("click", function () {{ importInput.click(); }});
+      importInput.addEventListener("change", function () {{
+        var file = importInput.files && importInput.files[0];
+        if (!file) return;
+        var reader = new FileReader();
+        reader.onload = function () {{
+          try {{
+            var incoming = JSON.parse(String(reader.result || "{{}}"));
+            if (incoming && typeof incoming === "object" && !Array.isArray(incoming)) {{
+              Object.keys(incoming).forEach(function (uid) {{
+                var item = incoming[uid];
+                if (item && typeof item === "object") {{
+                  var st = (item.status === "fixed" || item.status === "accepted") ? item.status : "pending";
+                  var nt = (typeof item.note === "string") ? item.note : "";
+                  state[uid] = {{ status: st, note: nt }};
+                }}
+              }});
+              saveState(state);
+              renderAll(state);
+            }}
+          }} catch (err) {{
+            alert("Invalid JSON notes file.");
+          }} finally {{
+            importInput.value = "";
+          }}
+        }};
+        reader.readAsText(file);
+      }});
+    }}
+  }})();
+  </script>
 </body>
 </html>"""
     return doc, f"AI_Audit_Report_{rid}.html"
