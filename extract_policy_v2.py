@@ -338,12 +338,20 @@ def get_name(text, company, pages=None):
             if cand != PENDING:
                 return cand
 
-    # United India SME: "Name Of Insured M/s. ..."
+    # United India SME: "Name Of Insured M/s. ..." or "Insured\nM/S METROBIT NETWORKS PVT LTD"
     if 'united india' in comp_low:
         m_ui = re.search(r'Name\s+Of\s+Insured\s+(?:M/s\.?\s+)?([A-Za-z0-9][A-Za-z0-9\s\.\-&]{2,60}?)(?:\s*/\s*\d|\s{3,}|\n|$)', text, re.IGNORECASE)
         if m_ui:
             cand = _fix_name(m_ui.group(1))
             if cand != PENDING:
+                return cand
+        m_ui_nl = re.search(
+            r'(?:^|\n)\s*Insured\s*\n\s*((?:M/S\.?\s+|MR\.?\s+|MRS\.?\s+|SMT\.?\s+|SHRI\.?\s+)?[A-Z][A-Z0-9\s\.\-&,/]{3,75}?)(?:\s{2,}|\n|$)',
+            text, re.IGNORECASE
+        )
+        if m_ui_nl:
+            cand = _fix_name(m_ui_nl.group(1))
+            if cand != PENDING and not re.search(r'\b(?:ADDRESS|POLICY|PERIOD|SUM\s+INSURED|AGENT)\b', cand, re.I):
                 return cand
 
     # Future Generali: "Name of : ..." / "Dear MR/MRS/MS ..."
@@ -414,6 +422,9 @@ def get_name(text, company, pages=None):
     # Go Digit specific name patterns (never leak right-column Partner/Agent Name!)
     if 'digit' in (company or '').lower():
         _dg_ag_key = re.sub(r'\s+', ' ', (get_intermediary(text, company) or '')).strip().lower()
+        _dg_partner_set = set()
+        for _m_pc in re.finditer(r'Partner\s+Code\s+and\s+\d+\s*\n\s*Name\s*:?\s+([A-Z][A-Za-z\s\.]{3,55}?)(?=\s{2,}|\s+Partner\s+Contact|\n|$)', text, re.IGNORECASE):
+            _dg_partner_set.add(re.sub(r'\s+', ' ', _fix_name(_m_pc.group(1))).strip().lower())
         def _not_dg_agent(cand_name):
             if not cand_name or cand_name == PENDING:
                 return False
@@ -421,6 +432,8 @@ def get_name(text, company, pages=None):
             if ck in ('insured details and policy details', 'insured details', 'policy details', 'partner name', 'partner details'):
                 return False
             if _dg_ag_key and ck == _dg_ag_key:
+                return False
+            if ck in _dg_partner_set:
                 return False
             return True
 
@@ -440,6 +453,13 @@ def get_name(text, company, pages=None):
                 cand = _fix_name(m_left_n.group(1))
                 if _not_dg_agent(cand):
                     return cand
+            # Go Digit SME: firm name directly on line below "Insured Details  Policy Details" without "Name" label
+            for _ll in left_lines[:3]:
+                _lls = _ll.strip()
+                if _lls and not re.search(r'\b(?:ADDRESS|POLICY|PARTNER|PERIOD|DATE|EMAIL|MOBILE|GSTIN|NAME|INSURED|DETAILS)\b', _lls, re.I):
+                    cand = _fix_name(_lls)
+                    if _not_dg_agent(cand) and len(cand) >= 4:
+                        return cand
 
         m_dg_lr = re.search(
             r'(?:^|\n)\s*(?:\d+\s+)?Name\s*:?\s+([A-Z][A-Z\s\.\&]{3,55}?)(?=\s{2,}(?:Partner\s+)?Name\b|\s+Partner\s+Name|\s+Vehicle\s+Registration|\s+Policy\s+Number|\s+Address|\n|$)',
@@ -539,27 +559,30 @@ def get_name(text, company, pages=None):
     if m:
         return _fix_name(m.group(1))
 
+    # Strip Go Digit "Partner Code and <num>\nName <PARTNER>" line before fallback Go Digit Name regexes
+    _gd_safe_txt = re.sub(r'Partner\s+Code\s+and\s+\d+\s*\n\s*Name\s*:?[^\n]*', '', text, flags=re.IGNORECASE) if 'digit' in comp_low else text
+
     # Go Digit 9182: "KATBUDDIN MITHIBORWALA\nName:"
-    m = re.search(r'([A-Z\s]{4,50})\n\s*Name:\s*$', text, re.MULTILINE)
+    m = re.search(r'([A-Z\s]{4,50})\n\s*Name:\s*$', _gd_safe_txt, re.MULTILINE)
     if m:
         cand = _fix_name(m.group(1))
         if cand != PENDING and cand.lower() not in ('insured details and policy details', 'insured details'):
             return cand
 
     # Go Digit 9260 / 9488: "Name AXIS MEDITEK" or "Name VEER PLASTIC Policy Number"
-    m = re.search(r'\bName\s+([A-Z0-9\s&\.]{3,40}?)(?:\s+Policy\s+Number|\s+Address|\n|$)', text)
+    m = re.search(r'\bName\s+([A-Z0-9\s&\.]{3,40}?)(?:\s+Policy\s+Number|\s+Address|\n|$)', _gd_safe_txt)
     if m:
         cand = _fix_name(m.group(1))
         if cand != PENDING and cand.lower() not in ('insured details and policy details', 'insured details', 'policy details'):
             return cand
 
     # Go Digit greeting: "Hi, AXIS MEDITEK !"
-    m = re.search(r'Hi,\s*([A-Z0-9\s&]{3,40})\s*!', text)
+    m = re.search(r'Hi,\s*([A-Z0-9\s&]{3,40})\s*!', _gd_safe_txt)
     if m:
         return _fix_name(m.group(1))
 
     # Go Digit: "Name:         SAMPLE INSURED" (before "Partner Name")
-    m = re.search(r'Name:\s+([A-Z][A-Z\s\.]{3,50}?)(?:\s{2,}|Partner|$)', text, re.MULTILINE)
+    m = re.search(r'Name:\s+([A-Z][A-Z\s\.]{3,50}?)(?:\s{2,}|Partner|$)', _gd_safe_txt, re.MULTILINE)
     if m:
         return _fix_name(m.group(1))
 
@@ -4280,6 +4303,13 @@ def get_intermediary(text, company):
 
     # ICICI Lombard Health / PA / SME
     if 'icici' in comp_lower:
+        # ICICI Health 2-line split: "Agent JIGNESH Agent Agent\nName KANTILAL PATEL Code"
+        m_ic_2l = re.search(
+            r'Agent\s+Details\s*\n\s*Agent\s+([A-Z][A-Za-z\.]{1,25})\s+Agent[^\n]*\n\s*Name\s+([A-Z][A-Za-z\s\.]{2,40}?)\s+Code\b',
+            text, re.IGNORECASE
+        )
+        if m_ic_2l:
+            return _fix_intermediary(f"{m_ic_2l.group(1)} {m_ic_2l.group(2)}")
         m_ic_ag = (
             re.search(r'Agency/Broker\s+Name\s+([A-Za-z][A-Za-z\s\.]{2,50})', text, re.IGNORECASE)
             or re.search(r'Intermediary\s+Code\s+Intermediary\s+Name[^\n]*\n\s*[A-Z0-9]{4,16}\s+([A-Za-z][A-Za-z\s\.]{2,50})', text, re.IGNORECASE)
@@ -4291,6 +4321,14 @@ def get_intermediary(text, company):
 
     # Go Digit Motor & SME: right-column Partner/Policy Details Name
     if 'digit' in comp_lower:
+        # 0) Go Digit SME/Motor 2-line Partner block: "Partner Code and 1200098\nName <PARTNER>"
+        m_gd_pc = re.search(
+            r'Partner\s+Code\s+and\s+\d+\s*\n\s*Name\s*:?\s+([A-Z][A-Za-z\s\.]{3,55}?)(?=\s{2,}|\s+Partner\s+Contact|\n|$)',
+            text, re.IGNORECASE
+        )
+        if m_gd_pc:
+            cand = _guard_ag(m_gd_pc.group(1))
+            if cand: return cand
         # 1) Same line having two "Name" columns: "Name  <Insured>   Name  <Partner>"
         for line in text.splitlines()[:120]:
             hits = re.findall(r'\bName\s{2,}([A-Z][A-Za-z\s\.]{3,45}?)(?=\s{3,}|$)', line)
@@ -4316,6 +4354,15 @@ def get_intermediary(text, company):
             cand = _guard_ag(m_fg_ag.group(1))
             if cand: return cand
     if 'hdfc' in comp_lower:
+        # HDFC SME Fire numeric/alphanumeric intermediary: "Name of the Intermediary: 201485480017"
+        m_hf_int = re.search(
+            r'Name\s+of\s+the\s+Intermediary\s*:\s*([A-Za-z0-9][A-Za-z0-9\s\.\-&]{2,60}?)(?:\s{2,}|\n|$)',
+            text, re.IGNORECASE
+        )
+        if m_hf_int:
+            val = m_hf_int.group(1).strip()
+            if val.lower() not in ('intermediary code', 'code', 'na', 'n/a', 'direct'):
+                return _fix_intermediary(val)
         m_hd_ag = re.search(r'\bAGENT\s*:\s*([A-Za-z][A-Za-z\s\.]{2,50})', text, re.IGNORECASE)
         if m_hd_ag:
             cand = _guard_ag(m_hd_ag.group(1))
@@ -4419,7 +4466,7 @@ def _fix_intermediary(s):
     s = s.strip().rstrip('.,')
     s = re.sub(r'^(?:MRS\.?|MR\.?|MS\.?|DR\.?)\s+', '', s, flags=re.IGNORECASE).strip()
     s = re.sub(r'\s*[\(\[].*$', '', s).strip()
-    if s.lower() in ('agent', 'broker', 'na', 'nil', ''):
+    if s.lower() in ('agent', 'broker', 'intermediary code', 'na', 'nil', ''):
         return BLANK
     alias_key = re.sub(r'\s+', '', s).lower()
     if alias_key in _KNOWN_INTERMEDIARY_ALIASES:
