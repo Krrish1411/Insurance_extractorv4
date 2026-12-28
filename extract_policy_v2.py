@@ -29,14 +29,14 @@ BLANK   = ""
 COMPANY_NAMES = [
     ("ICICI Lombard General Insurance Company Limited",   ["icici lombard"]),
     ("Bajaj General Insurance Company Limited",           ["bajaj allianz", "bajaj general insurance", "bajaj general limited"]),
-    ("Go Digit General Insurance  Limited",               ["go digit", "digit general", "gdgil"]),
+    ("Go Digit General Insurance  Limited",               ["go digit", "digit general", "gdgil", "irdan158"]),
     ("Tata AIG General Insurance Company Limited",        ["tata aig"]),
     ("HDFC Ergo General Insurance Company Limited",       ["hdfc ergo"]),
     ("Zuno General Insurance Ltd",                        ["zuno"]),
     ("Star Health & Allied Insurance Company Limited",    ["star health"]),
     ("SBI General Insurance Company Limited",             ["sbi general"]),
     ("Kotak Mahindra General Insurance Company Limited",  ["kotak mahindra general", "zurich kotak"]),
-    ("Magma HDI General Insurance Company Ltd",           ["magma hdi"]),
+    ("MAGMA GENERAL INSURANCE LIMITED",                   ["magma general", "magma hdi", "magmainsurance.com", "irdan149"]),
     ("Royal Sundaram General Insurance Company Limited",  ["royal sundaram"]),
     ("Iffco Tokio General Insurance Company Limited",     ["iffco tokio"]),
     ("Liberty General Insurance Limited",                 ["liberty general"]),
@@ -171,8 +171,16 @@ def extract_text(pdf_path):
 # ─── Company ──────────────────────────────────────────────────────────────────
 
 def get_company(text):
-    low = text.lower()
-    top_low = '\n'.join(text.splitlines()[:25]).lower()
+    # Strip previous-insurer and third-party-insurer reference lines so they never hijack insurer detection
+    filtered_lines = []
+    for ln in text.splitlines():
+        ll = ln.lower()
+        if re.search(r'\b(?:previous\s+insurer|prev\.?\s+insurer|third\s+party\s+insurer|insured\s+by\s*:?|present\s+liability\s+insurer)\b', ll):
+            continue
+        filtered_lines.append(ln)
+    clean_text = '\n'.join(filtered_lines)
+    low = clean_text.lower()
+    top_low = '\n'.join(filtered_lines[:30]).lower()
     scores = {}
     for name, kws in COMPANY_NAMES:
         top_score = sum(top_low.count(kw) for kw in kws)
@@ -506,6 +514,30 @@ def get_policy_no(text, company):
         clean_lines.append(l)
     clean_text = '\n'.join(clean_lines)
 
+    # Oriental Insurance: 4-segment slash format "141500/48/2027/20745"
+    if 'oriental' in comp_lower:
+        m = re.search(r'Policy\s*(?:No\.?|Number)\s*[:\-]?\s*(\d{6}/\d{2}/\d{4}/\d{4,6})', text, re.IGNORECASE)
+        if not m:
+            m = re.search(r'\b(\d{6}/\d{2}/\d{4}/\d{4,6})\b', clean_text)
+        if m:
+            return m.group(1).strip()
+
+    # United India Insurance: "POLICY NO.:0677001126P114288204" (often no space after colon)
+    if 'united india' in comp_lower:
+        m = re.search(r'Policy\s*(?:No\.?|Number)\s*[:\.\-]?\s*([0-9]{10,12}[A-Z][0-9]{8,12})', text, re.IGNORECASE)
+        if not m:
+            m = re.search(r'\b(\d{10}P\d{9})\b', clean_text)
+        if m:
+            return m.group(1).strip()
+
+    # Cholamandalam MS: "Policy Number: 3379/04556868/000/01"
+    if 'cholamandalam' in comp_lower:
+        m = re.search(r'Policy\s*(?:No\.?|Number)\s*[:\-]?\s*(\d{4}/\d{7,9}/\d{3}/\d{2})', clean_text, re.IGNORECASE)
+        if not m:
+            m = re.search(r'\b(\d{4}/\d{7,9}/\d{3}/\d{2})\b', clean_text)
+        if m:
+            return m.group(1).strip()
+
     # Zuno: "Policy No. 710301498" (must run BEFORE [A-Z]\d{8,12} so previous TP D235201714 is never picked!)
     if 'zuno' in comp_lower:
         m_zn = re.search(r'(?:Zuno\s+SmartDrive\s+)?Policy\s+No\.?\s*:?\s*(\d{7,12})\b', clean_text, re.IGNORECASE)
@@ -615,16 +647,6 @@ def get_policy_no(text, company):
     if m:
         return m.group(1).strip()
 
-    if 'oriental' in comp_lower:
-        m_or = re.search(r'Policy\s*No\.?\s*:\s*(\d{6}/\d{2}/\d{4}/\d+)', clean_text, re.IGNORECASE)
-        if m_or:
-            return m_or.group(1).strip()
-
-    if 'cholamandalam' in comp_lower:
-        m_ch = re.search(r'(?:Policy|Certificate)\s+Number\s*:\s*(\d{4}/\d{6,10}/\d{3}/\d{2})', clean_text, re.IGNORECASE)
-        if m_ch:
-            return m_ch.group(1).strip()
-
     # Generic
     m = re.search(r'Policy\s*(?:No|Number)\.?\s*[:\-]?\s*([A-Z0-9][A-Z0-9\-/\s]{4,30}?)(?:\n|\s{2,}|$)', clean_text, re.MULTILINE)
     if m:
@@ -728,16 +750,18 @@ def get_start_date(text, company, pages=None):
 
 def get_expiry(text, company, start_date=None, pages=None):
     clean = _strip_prev_policy_lines(text)
+    clean = '\n'.join(ln for ln in clean.splitlines() if not re.search(r'stamp\s+duty|consolidated\s+stamp|deface\s+no', ln, re.IGNORECASE))
     s_dt = _parse_dmy_dt(start_date)
 
     def _valid_exp(cand_str):
         d = fmt_date(cand_str)
-        if not d:
+        if not d or not re.match(r'^\d{2}/\d{2}/\d{4}$', d):
             return None
-        if s_dt:
-            e_dt = _parse_dmy_dt(d)
-            if e_dt and e_dt <= s_dt:
-                return None
+        e_dt = _parse_dmy_dt(d)
+        if not e_dt or not (2020 <= e_dt.year <= 2045):
+            return None
+        if s_dt and e_dt <= s_dt:
+            return None
         return d
 
     # Bajaj Standalone OD: match OD Period FIRST before Active Third Party Policy Period (e.g. 5-yr TP!)
@@ -752,6 +776,60 @@ def get_expiry(text, company, start_date=None, pages=None):
         )
         if m_od_exp:
             d = _valid_exp(m_od_exp.group(1))
+            if d: return d
+
+    # Bajaj SA OD (Dec 2026 layout): "17-DEC-2027 Midnight" or "To : 17-DEC-2027"
+    if 'bajaj' in (company or '').lower() and re.search(r'1871|stand[\-\s]*alone|own\s+damage', clean, re.IGNORECASE):
+        m_b_od = re.search(r'(?:To\s*:\s*|\n\s*)(\d{1,2}-[A-Za-z]{3}-\d{4})\s*(?:\n\s*)?Midnight', clean, re.IGNORECASE)
+        if m_b_od:
+            d = _valid_exp(m_b_od.group(1))
+            if d: return d
+
+    # Liberty Health Top-Up: "To 23:59 Hrs of (22/12/2027)" (parenthesized date)
+    if 'liberty' in (company or '').lower():
+        m_lib = re.search(r'To\s+(?:23:59\s*Hrs\s+of|Midnight\s+of)\s*\(?(\d{2}/\d{2}/\d{4})\)?', clean, re.IGNORECASE)
+        if m_lib:
+            d = _valid_exp(m_lib.group(1))
+            if d: return d
+
+    # Magma / Tata Fire / Generic "To[:] Midnight of DD/MM/YYYY or DD-MM-YYYY"
+    m_mid = re.search(r'\bTo\s*:?\s*Midnight\s+of\s+(\d{2}[/\-]\d{2}[/\-]\d{4})', clean, re.IGNORECASE)
+    if m_mid:
+        d = _valid_exp(m_mid.group(1))
+        if d: return d
+
+    # Shriram: "To Date & Time 21/12/2027 23:59"
+    m_shr = re.search(r'To\s+Date\s*&\s*Time\s*:?\s*(\d{2}/\d{2}/\d{4})', clean, re.IGNORECASE)
+    if m_shr:
+        d = _valid_exp(m_shr.group(1))
+        if d: return d
+
+    # Cholamandalam: "to midnight on ... \n 20/12/2027"
+    if 'cholamandalam' in (company or '').lower():
+        m_ch = re.search(r'to\s+midnight\s+on[^\n]*\n\s*(\d{2}/\d{2}/\d{4})', clean, re.IGNORECASE)
+        if m_ch:
+            d = _valid_exp(m_ch.group(1))
+            if d: return d
+
+    # HDFC Health spaceless: "forperiodof23/12/2026\nto 22/12/2027"
+    if 'hdfc' in (company or '').lower():
+        m_hd = re.search(r'for\s*period\s*of\s*\d{2}/\d{2}/\d{4}\s*\n?\s*to\s*(\d{2}/\d{2}/\d{4})', clean, re.IGNORECASE)
+        if m_hd:
+            d = _valid_exp(m_hd.group(1))
+            if d: return d
+
+    # ICICI Health: "Policy End Date & Time ... Dec 24, 2027"
+    if 'icici' in (company or '').lower():
+        m_ih = re.search(r'Policy\s+End\s+Date\s*(?:&\s*Time)?[^\n]{0,40}?([A-Za-z]{3}\s+\d{1,2},\s*\d{4}|\d{2}[-/][A-Za-z]{3}[-/]\d{4}|\d{2}/\d{2}/\d{4})', clean, re.IGNORECASE)
+        if m_ih:
+            d = _valid_exp(m_ih.group(1))
+            if d: return d
+
+    # Go Digit Snapshot: "30-Dec-2026 -\n... 29-Dec-2027"
+    if 'digit' in (company or '').lower():
+        m_gd_range = re.search(r'\d{1,2}-[A-Za-z]{3}-\d{4}\s*-\s*(?:\n[^\n]{0,120})?\b(\d{1,2}-[A-Za-z]{3}-\d{4})\b', clean)
+        if m_gd_range:
+            d = _valid_exp(m_gd_range.group(1))
             if d: return d
 
     # Travel: "Period of Travel From: 29/11/2026 ... To: 07/12/2026" (strictly Travel + single line, NEVER skip across document!)
@@ -2999,14 +3077,14 @@ def get_sub_product(text, company, od, tp, model="", cc=""):
     model_low = (model or "").lower()
 
     # ── ICICI Health / Travel / SME FIRST (never let 3005/ regex catch Health!) ──
-    if 'icici' in comp_lower or (not comp_lower and any(k in low for k in ('4172/', '4193', 'ic486', '4002/', '1021/', '4161', '3005/', '3001/', '3003/'))):
-        if 'compulsory personal accident' in low or 'cpa owner-driver' in low or 'cpa (owner-driver)' in low:
+    if 'icici' in comp_lower or (not comp_lower and any(k in low for k in ('4172/', '4193', 'ic486', '4002/', '1021/', '4161', '3012/', '3005/', '3001/', '3003/'))):
+        if '3012/' in low or (('compulsory personal accident' in low[:1200] or 'cpa owner-driver' in low[:1200] or 'cpa (owner-driver)' in low[:1200]) and not any(k in low for k in ('3005/', '3001/', '3003/'))):
             return "Motor - PA", "Motor"
         if '4193' in low:
-            return "Health - Family ", "Health"
+            return "Health - Family", "Health"
         if '4172/' in low or 'family shield' in low:
             is_floater = bool(re.search(r'\bfloater\b|\bfamily\s+floater\b', low))
-            return ("Health - Family " if is_floater else "Health - Indvidual"), "Health"
+            return ("Health - Family" if is_floater else "Health - Indvidual"), "Health"
         if 'ic486' in low or 'individual travel' in low:
             return "Health - Travel", "Health"
         if '4002/' in low:
@@ -3015,16 +3093,16 @@ def get_sub_product(text, company, od, tp, model="", cc=""):
             return "SME - Fire", "SME"
         if '100079820600' in low or '4161' in low or 'directors' in low:
             return "SME - Libillity", "SME"
-        if '3005/a/' in low or '3005/a ' in low:
+        if '3005/a/' in low or '3005/a ' in low or 'product code: 3005/a' in low:
             return "Motor - SA TP - 2w", "Motor"
-        if '3005/o/' in low or '3005/o ' in low or '3005/0/' in low:
+        if '3005/o/' in low or '3005/o ' in low or '3005/0/' in low or 'product code: 3005/o' in low:
             return "Motor - 2w SA OD", "Motor"
         if '3005/' in low:
             return "Motor - 2w Package", "Motor"
+        if '3001/o/' in low or '3001/o ' in low or 'product code: 3001/o' in low or 'stand-alone own damage private car' in low:
+            return "Motor - 4w SA OD", "Motor"
         if 'private car package policy' in low:
             return "Motor - 4w Package", "Motor"
-        if '3001/o/' in low or '3001/o ' in low:
-            return "Motor - 4w SA OD", "Motor"
         if '3001/' in low:
             return "Motor - 4w Package", "Motor"
         if '3003/' in low or 'goods carrying' in low or '3-wheeler / goods' in low:
@@ -3044,17 +3122,27 @@ def get_sub_product(text, company, od, tp, model="", cc=""):
     has_vehicle = bool(re.search(
         r'(?:vehicle\s+)?(?:registration|reg)\s*(?:no|number|mark)\b(?!\s*\.\s*113)|vehicle\s*make\b|engine\s*(?:no|number)\b|chassis\s*(?:no|number)\b',
         low_no_irda))
+    has_vehicle = has_vehicle or bool(re.search(
+        r'motor\s+private\s+car|private\s+car\s+(?:package|policy|insurance)|two[\s\-]+wheeler\s+(?:package|liability|policy)|goods\s+carrying\s+vehicle',
+        low[:2500]
+    ))
+    # Explicit Compulsory PA Owner-Insured standalone motor PA policy (Bajaj 13511, etc.)
+    if re.search(r'compulsory\s+personal\s+accident\s+(?:cover\s+)?for\s+owner[\s\-]+(?:insured|driver)', low[:2500]) and not re.search(r'package\s+policy|liability\s+only\s+policy|own\s+damage', low[:1500]):
+        return "Motor - PA", "Motor"
 
-    # ── Travel / Health detection FIRST (before SME) ──────────────────────
+    # ── Travel / Health / SME Dwelling & Fire detection FIRST ─────────────
     header_low = "\n".join(low.splitlines()[:25])
-    if re.search(r'individual\s+travel|travel\s+prime|overseas\s+travel|trip\s+cancellation|\btravel\s+insurance\b', low) and not has_vehicle:
+    if re.search(r'griha\s+(?:raksha|lite|suraksha)|flexi\s+home\s+shield|dwelling\s+(?:policy|insurance)|home\s+shield', low):
+        return "SME - Dwelling", "SME"
+
+    if re.search(r'individual\s+travel|travel\s+prime|overseas\s+travel|trip\s+cancellation|\btravel\s+(?:insurance\s+policy|policy)\b', header_low) and not has_vehicle:
         return "Health - Travel", "Health"
 
     if 'hospital cash daily allowance' in header_low:
         return "Health - Hospital Cash", "Health"
 
     if 'my health care' in low and 'individual' in low:
-        return "Health - Individual", "Health"
+        return "Health - Indvidual", "Health"
 
     if 'sankat mochan' in low or 'sankatmochan' in low:
         return "Health - PA - Sanket Mochan", "Health"
@@ -3069,22 +3157,22 @@ def get_sub_product(text, company, od, tp, model="", cc=""):
     if re.search(r"employee'?s?\s*compensation\s+insurance|workmen\s*compensation\s+insurance", low):
         return "SME  - Wc", "SME"
 
+    if re.search(r'burglary\s+(?:floater|insurance|policy)', low[:1500]):
+        return "SME - Burglory", "SME"
+
+    if re.search(r'standard\s+fire\s+and\s+special\s+perils|business\s+guard\s+sookshma|business\s+secure\s*[-–]\s*sookshma|sookshma\s+(?:udyam|package)|fire\s+(?:and\s+allied|insurance\s+policy|perils)|commercial\s+property\s+insurance|property\s+damage\s*/\s*fire\s+damage', low):
+        return "SME - Fire", "SME"
+
     if re.search(r'specific\s+voyage|single\s+transit|for\s+specific\s+voyage|marine\s+cargo.*?specific|marine\s+schedule', low):
         return "SME - Specific Marine", "SME"
     if re.search(r'marine\s+open\s+(?:cover|policy)|open\s+marine|marine\s+(?:inland|cargo|policy|insurance)', low) and not has_vehicle:
         return "SME - Open Marine", "SME"
-
-    if re.search(r'flexi\s+home\s+shield|dwelling\s+(?:policy|insurance)|home\s+shield', low):
-        return "SME - Dwelling", "SME"
 
     if re.search(r'burglary\s+(?:and\s+house|insurance|policy)|\bburglary\b.*?(?:cover|section)', low):
         return "SME - Burglory", "SME"
     if re.search(r'flexi\s+commercial\s+property\s+guard', low):
         if re.search(r'risk\s+type.*?\|\s*iv\b|industrial\s*\|\s*iv', low, re.DOTALL):
             return "SME - Burglory", "SME"
-        return "SME - Fire", "SME"
-
-    if re.search(r'fire\s+(?:and\s+allied|insurance\s+policy|perils)|commercial\s+property\s+insurance|sookshma\s+udyam|property\s+damage\s*/\s*fire\s+damage', low):
         return "SME - Fire", "SME"
 
     if 'group medicare' in low:
@@ -3104,13 +3192,15 @@ def get_sub_product(text, company, od, tp, model="", cc=""):
             return "Health -Top up / Super Top Up", "Health"
         if 'medicare select' in low or 'medicare premier' in low:
             return "Health - Medicare - Tata", "Health"
+        if re.search(r'\(\s*individual\s*\)|mediclaim\s+insurance\s+policy\s*\(\s*individual\s*\)', header_low):
+            return "Health - Indvidual", "Health"
         if 'family' in low or 'floater' in low:
-            return "Health - Family ", "Health"
-        if 'travel' in low:
+            return "Health - Family", "Health"
+        if 'travel' in header_low:
             return "Health - Travel", "Health"
-        if 'personal accident' in low:
+        if 'personal accident' in header_low:
             return "Health - PA - GPG / PPG", "Health"
-        return "Health - Individual", "Health"
+        return "Health - Indvidual", "Health"
 
     # ── Page 1 explicit Private Car / Two Wheeler title (before Page 2+ CV terms/boilerplate!) ──
     header_low = "\n".join(low.splitlines()[:25])
@@ -3130,9 +3220,22 @@ def get_sub_product(text, company, od, tp, model="", cc=""):
     low_no_lim = re.sub(r'limitation\s+as\s+to\s+use.*?(?=\n\s*\n|$)', '', low, flags=re.IGNORECASE | re.DOTALL)
     low_no_lim = re.sub(r'cc/hp/gvw|gvw\s*/\s*seating|gross\s+vehicle\s+weight\s*\(?kg\)?\s*[:\-]?\s*(?:0|na|nil|-)\b', '', low_no_lim)
     if not is_explicit_pvt_or_tw_title and any(k in low_no_lim for k in ('goods carrying', 'commerical vehicle', 'commercial vehicle', 'gross vehicle weight', 'gvw as per rc')):
-        is_cv_tp = bool(re.search(r'liability\s*(?:only|policy)|act\s*only|\btp\s*schedule\b', low))
+        is_cv_tp = bool(re.search(r'liability\s*(?:only|policy)|act\s*only|\btp\s*schedule\b', low)) and not bool(
+            re.search(r'own\s+damage\s+policy\s+period|od\s+total|package\s+policy|goods\s+carrying.*?package', low)
+        )
+        # Check 3W GCV explicitly (e.g., Shriram 3W Goods Carrying: 3-wheeler / auto / ape / piaggio / 3w)
+        if re.search(r'three[\s\-]*wheeler|3[\s\-]*wheeler|goods\s+carrying\s+3w|\bape\b|\bpiaggio\b|\b3w\s+gcv\b', low) and re.search(r'goods\s+carrying|gcv', low):
+            return ("CV - 3w Gcv Tp" if is_cv_tp else "CV - 3w Gcv Package"), "Commercial"
+        # Extract GVW robustly (including Universal Sompo & Shriram)
         m_gvw_val = re.search(r'(?:Gross\s+Vehicle\s+Weight\s*\(?GVW\)?|GVW\s*(?:as\s+per\s+RC)?)\s*[:\-]?\s*(\d{3,6})', text, re.IGNORECASE | re.DOTALL)
-        bucket_val = m_gvw_val.group(1) if (m_gvw_val and int(m_gvw_val.group(1)) > 500) else cc
+        bucket_val = m_gvw_val.group(1) if (m_gvw_val and int(m_gvw_val.group(1)) > 500) else ""
+        if not bucket_val and 'universal sompo' in comp_lower:
+            # Universal Sompo CV table has GVW column (e.g. 16200, 28000, 35000) near "PUBLIC CARRIER" / "GVW"
+            m_us_gvw = re.search(r'(?:GVW|Gross\s+Laden\s+Weight)[^\n]*\n(?:[^\n]*\n){0,4}?[^\n]*?\b([1-9]\d{3,4})\b', text, re.IGNORECASE)
+            if m_us_gvw and 1000 <= int(m_us_gvw.group(1)) <= 60000:
+                bucket_val = m_us_gvw.group(1)
+        if not bucket_val:
+            bucket_val = cc
         return _cv_gvw_bucket(bucket_val, is_tp=is_cv_tp), "Commercial"
 
     # ── Tata AIG Motor Product Rules ──────────────────────────────────────
@@ -3179,10 +3282,12 @@ def get_sub_product(text, company, od, tp, model="", cc=""):
             return ("Motor - 2w SA OD" if is_2w_model else "Motor - 4w SA OD"), "Motor"
 
     # ── SBI General Motor Rules ───────────────────────────────────────────
-    if 'sbi' in comp_lower and 'private car' in low[:1500]:
-        if 'stand-alone' in low[:1500] or 'standalone' in low[:1500]:
+    if 'sbi' in comp_lower and 'private car' in low[:1800]:
+        if 'stand-alone' in low[:1800] or 'standalone' in low[:1800]:
             return "Motor - 4w SA OD", "Motor"
-        if 'liability' in low[:1500]:
+        if 'package' in low[:1800]:
+            return "Motor - 4w Package", "Motor"
+        if 'liability' in low[:1800]:
             return "Motor - SA TP - 4w", "Motor"
         return "Motor - 4w Package", "Motor"
 
