@@ -2,6 +2,10 @@
 
 *(Keep only the latest 10 entries; newest at top.)*
 
+## 2026-12-28 (6) — AI Audit Phase 3: 1-Click Dashboard, Live Fix Status & Pending Re-Extract
+- **Dashboard Routes (`core/ai_audit_engine.py`, `routes/ai_audit_routes.py`):** Added `GET /audit`, `GET /api/ai-audit/run/<run_id>/status`, `GET /api/ai-audit/run/<run_id>/batch-prompt/<batch_id>`, `POST /api/ai-audit/run/<run_id>/refresh-pending`, and `POST /api/ai-audit/run/<run_id>/export-fix-pack` (`extractor_fix_pack.json`).
+- **Light-First Dashboard (`templates/audit.html`, `static/js/audit_dashboard.js`, `templates/index.html`):** Built zero-CDN Light/Dark dashboard with 3-step workflow strip, batch pills (1-click Copy Prompt & Refresh), 7-bucket fault filter chips (default `All Action Needed`), XSS-safe diff table with 1-click Open PDF/Gmail, deferred Fix-Pack bar, and header link from `index.html`.
+
 ## 2026-12-28 (5) — AI Audit Phase 2: Lightning Gmail Sync & 12-Policy Batch Packager
 - **Gmail Sync (`extension/gmail/audit.js`, `extension/background.js`):** Captured `matchedUidMap` from read-only `view=pt` + cached/snippet UID hits (zero mail opens), fixed pre-existing `resultsEl`→`resEl` bug, and added **`⚡ Sync N Gmail Subjects to AI Audit (:5052)`** routed cleanly via background worker bridge.
 - **Sync, Portal Upload & Batch Packager (`core/ai_audit_engine.py`, `routes/ai_audit_routes.py`):** Added `/api/ai-audit/gmail-sync` (`gmail_uid_index.json`), `/api/ai-audit/upload-portal-xls` (`portal_index.json`), `_compact_layout_text()` (pages 1–3, `5500` chars cap), and `/api/ai-audit/build-batches` (`batch_XX.json` + Fix-As-You-Go `batch_XX_prompt.md`, clamped `5–15`, default `12`, `only_pending` carry-forward).
@@ -42,7 +46,3 @@
 
 ## 2026-12-19 (5) — Phase 5: Dec 15+ Benchmark Queue Generated
 - **Benchmark Queue (`data/dec15_benchmark_queue.json`, gitignored):** Generated **140 clean post-Dec 15 items** from `DEC 26 SHEET (1).xlsx` (skipped Row 391 — duplicate/invalid entry): Bajaj 79, Tata AIG 19, Go Digit 12, Zuno 7, ICICI 4, Liberty 4.
-
-## 2026-12-19 (4) — Phase 4: 3-Way Day-End Verifier Foundation
-- **New Module (`core/day_end_verifier.py`):** Zero-dependency stdlib HTML `.xls` parser (`parse_html_xls`) for MineInsu `PutUpRegister.xls` exports + 5-bucket reconciliation (`matched`, `amount_mismatch`, `missing_in_portal`, `missing_in_excel`, `missing_uid_in_mail`).
-- **Verification:** Verified with mock HTML `.xls` unit check (`DAY_END_VERIFIER_OK`).

@@ -1,0 +1,368 @@
+(() => {
+  "use strict";
+
+  const THEME_KEY = "insAuditTheme";
+  let currentRunId = "";
+  let currentStatus = null;
+  let activeFilter = "ACTION_NEEDED";
+  let searchQuery = "";
+
+  const BUCKET_META = {
+    ALL_CLEAN: { label: "🟢 All Clean", cls: "b-ok" },
+    EXTRACTOR_FIXED: { label: "✅ Extractor Auto-Fixed", cls: "b-ok" },
+    EXTRACTOR_BUG_DEFERRED: { label: "🔴 Extractor Deferred", cls: "b-err" },
+    EXCEL_ERROR: { label: "🟠 Excel Error", cls: "b-warn" },
+    PORTAL_MISMATCH: { label: "🟣 Portal Mismatch", cls: "b-purple" },
+    GMAIL_CONFLICT: { label: "🔵 Gmail Conflict", cls: "b-blue" },
+    NO_MAIL_UID: { label: "⚫ No Mail UID", cls: "b-muted" },
+  };
+
+  function escHtml(val) {
+    return String(val ?? "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  }
+
+  function safeHttpUrl(url) {
+    const s = String(url || "").trim();
+    return /^https?:\/\//i.test(s) ? s : "";
+  }
+
+  function showBanner(msg, isErr = false) {
+    const el = document.getElementById("audit-toast");
+    if (!el) return;
+    el.textContent = msg;
+    el.className = "status-banner show";
+    el.style.background = isErr ? "var(--err-bg)" : "var(--accent-soft)";
+    el.style.color = isErr ? "var(--err-text)" : "var(--accent-text)";
+    clearTimeout(el._t);
+    el._t = setTimeout(() => { el.className = "status-banner"; }, 5500);
+  }
+
+  function applyTheme(mode) {
+    const isDark = mode === "dark";
+    document.body.classList.toggle("dark", isDark);
+    const btn = document.getElementById("btn-theme-toggle");
+    if (btn) btn.textContent = isDark ? "☀️ Light" : "🌙 Dark";
+    try { localStorage.setItem(THEME_KEY, isDark ? "dark" : "light"); } catch {}
+  }
+
+  async function apiJson(url, opts = {}) {
+    const resp = await fetch(url, opts);
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok || data.ok === false) {
+      throw new Error(data.error || `HTTP ${resp.status}`);
+    }
+    return data;
+  }
+
+  async function copyText(text) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      await navigator.clipboard.writeText(text);
+      return;
+    }
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.style.position = "fixed";
+    ta.style.opacity = "0";
+    document.body.appendChild(ta);
+    ta.select();
+    document.execCommand("copy");
+    document.body.removeChild(ta);
+  }
+
+  function getFilteredRows() {
+    const rows = currentStatus?.merged_rows || [];
+    const q = searchQuery.trim().toLowerCase();
+    return rows.filter((r) => {
+      if (activeFilter === "ACTION_NEEDED") {
+        if (r.fault_bucket === "ALL_CLEAN" || r.fault_bucket === "EXTRACTOR_FIXED") return false;
+      } else if (activeFilter !== "ALL" && r.fault_bucket !== activeFilter) {
+        return false;
+      }
+      if (!q) return true;
+      const hay = `${r.uid} ${r.insurer} ${r.client_name} ${r.policy_no} ${r.fault_bucket} ${r.fix_summary} ${r.ai_verdict} ${r.gmail_subject}`.toLowerCase();
+      return hay.includes(q);
+    });
+  }
+
+  function renderFilterChips() {
+    const box = document.getElementById("filter-chips");
+    if (!box) return;
+    const fs = currentStatus?.fault_summary || {};
+    const rows = currentStatus?.merged_rows || [];
+    const actionCount = rows.filter((r) => r.fault_bucket !== "ALL_CLEAN" && r.fault_bucket !== "EXTRACTOR_FIXED").length;
+
+    const defs = [
+      ["ACTION_NEEDED", `All Action Needed (${actionCount})`],
+      ["EXTRACTOR_FIXED", `✅ Extractor Auto-Fixed (${fs.EXTRACTOR_FIXED || 0})`],
+      ["EXTRACTOR_BUG_DEFERRED", `🔴 Extractor Deferred (${fs.EXTRACTOR_BUG_DEFERRED || 0})`],
+      ["EXCEL_ERROR", `🟠 Excel Error (${fs.EXCEL_ERROR || 0})`],
+      ["PORTAL_MISMATCH", `🟣 Portal Mismatch (${fs.PORTAL_MISMATCH || 0})`],
+      ["GMAIL_CONFLICT", `🔵 Gmail Conflict (${fs.GMAIL_CONFLICT || 0})`],
+      ["NO_MAIL_UID", `⚫ No Mail UID (${fs.NO_MAIL_UID || 0})`],
+      ["ALL_CLEAN", `🟢 All Clean (${fs.ALL_CLEAN || 0})`],
+    ];
+
+    box.innerHTML = defs.map(([key, label]) =>
+      `<button type="button" class="chip ${activeFilter === key ? "active" : ""}" data-filter="${escHtml(key)}">${escHtml(label)}</button>`
+    ).join("");
+    box.querySelectorAll(".chip").forEach((btn) => {
+      btn.onclick = () => {
+        activeFilter = btn.dataset.filter;
+        renderFilterChips();
+        renderRowsTable();
+      };
+    });
+  }
+
+  function renderDiffsHtml(diffs) {
+    if (!Array.isArray(diffs) || diffs.length === 0) {
+      return `<span style="color:var(--muted);">No mismatches</span>`;
+    }
+    return `<div class="diff-list">${diffs.map((d) => {
+      const parts = [];
+      if (d.pdf_val) parts.push(`PDF: <b>${escHtml(d.pdf_val)}</b>`);
+      if (d.extractor_val) parts.push(`Ext: ${escHtml(d.extractor_val)}`);
+      if (d.excel_val) parts.push(`XL: ${escHtml(d.excel_val)}`);
+      if (d.portal_val) parts.push(`Portal: ${escHtml(d.portal_val)}`);
+      if (d.gmail_val) parts.push(`Mail: ${escHtml(d.gmail_val)}`);
+      const note = d.note ? ` <span style="color:var(--muted);">(${escHtml(d.note)})</span>` : "";
+      return `<div class="diff-item"><code>${escHtml(d.field || "field")}</code>: ${parts.join(" | ") || escHtml(d.note || "-")}${parts.length ? note : ""}</div>`;
+    }).join("")}</div>`;
+  }
+
+  function renderRowsTable() {
+    const tbody = document.getElementById("audit-tbody");
+    if (!tbody) return;
+    const allRows = currentStatus?.merged_rows || [];
+    if (allRows.length === 0) {
+      tbody.innerHTML = `<tr><td colspan="7" class="empty">No reviewed batch results yet. Copy a batch prompt above, run it in Antigravity, then click <b>Refresh Results</b>.</td></tr>`;
+      return;
+    }
+    const rows = getFilteredRows();
+    if (rows.length === 0) {
+      tbody.innerHTML = `<tr><td colspan="7" class="empty">No policies match this filter. Try another chip above!</td></tr>`;
+      return;
+    }
+    tbody.innerHTML = rows.map((r) => {
+      const meta = BUCKET_META[r.fault_bucket] || { label: r.fault_bucket, cls: "b-muted" };
+      const gmailHref = safeHttpUrl(r.gmail_link);
+      const pdfHref = r.pdf_url ? escHtml(r.pdf_url) : "";
+      const noteBits = [];
+      if (r.fix_summary) noteBits.push(`<div><b>Fix:</b> ${escHtml(r.fix_summary)}</div>`);
+      if (r.ai_verdict) noteBits.push(`<div>${escHtml(r.ai_verdict)}</div>`);
+      if (r.needs_pdf_vision) noteBits.push(`<span class="badge b-warn">Scanned PDF</span>`);
+      const gmailBtn = r.gmail_status === "NO_MAIL_UID" || !gmailHref
+        ? `<button type="button" class="btn btn-sm" disabled title="No exact Unique ID matched in Gmail">📧 Open Gmail</button>`
+        : `<a class="btn btn-sm" href="${escHtml(gmailHref)}" target="_blank" rel="noopener noreferrer" title="${escHtml(r.gmail_subject || "Open Gmail thread")}">📧 Open Gmail</a>`;
+
+      return `
+        <tr>
+          <td><code>${escHtml(r.uid)}</code><div style="font-size:0.7rem;color:var(--muted);">${escHtml(r.batch_id || "")}</div></td>
+          <td>${escHtml(r.insurer || "-")}</td>
+          <td>
+            <div style="font-weight:700;">${escHtml(r.client_name || "-")}</div>
+            <div style="font-size:0.74rem;color:var(--muted);"><code>${escHtml(r.policy_no || "-")}</code></div>
+          </td>
+          <td><span class="badge ${meta.cls}">${escHtml(meta.label)}</span></td>
+          <td>${renderDiffsHtml(r.diffs)}</td>
+          <td>${noteBits.join("") || `<span style="color:var(--muted);">-</span>`}</td>
+          <td>
+            <div class="row" style="gap:5px;">
+              ${pdfHref ? `<a class="btn btn-sm" href="${pdfHref}" target="_blank" rel="noopener">📄 Open PDF</a>` : `<button type="button" class="btn btn-sm" disabled>📄 Open PDF</button>`}
+              ${gmailBtn}
+            </div>
+          </td>
+        </tr>`;
+    }).join("");
+  }
+
+  function renderBatchStrip() {
+    const strip = document.getElementById("batch-strip");
+    const summaryEl = document.getElementById("batches-summary-text");
+    if (!strip) return;
+    const batches = currentStatus?.batches || [];
+    if (batches.length === 0) {
+      strip.innerHTML = `<div class="empty" style="padding:10px; width:100%;">Click <b>Build AI Batches</b> to generate <code>batch_XX.json</code> &amp; ready-to-paste Antigravity prompts.</div>`;
+      if (summaryEl) summaryEl.textContent = "No batches built yet for this run.";
+      return;
+    }
+    const reviewed = batches.filter((b) => b.result_ready).length;
+    if (summaryEl) summaryEl.textContent = `${batches.length} batch(es) built • ${reviewed}/${batches.length} reviewed`;
+    strip.innerHTML = batches.map((b) => {
+      const fixedCnt = b.fault_counts?.EXTRACTOR_FIXED || 0;
+      const statusBadge = b.result_ready
+        ? `<span class="badge b-ok">✅ Reviewed</span>`
+        : `<span class="badge b-warn">⏳ Pending</span>`;
+      const fixBadge = fixedCnt > 0 ? `<span class="badge b-ok">${fixedCnt} auto-fixed</span>` : "";
+      return `
+        <div class="batch-pill ${b.result_ready ? "reviewed" : ""}">
+          <div class="b-top"><span>${escHtml(b.batch_id.replace("_", " ").toUpperCase())}</span>${statusBadge}</div>
+          <div class="b-meta">${b.count} policies ${fixBadge}</div>
+          <div class="row">
+            <button type="button" class="btn btn-sm" data-copy-batch="${escHtml(b.batch_id)}" ${b.prompt_ready ? "" : "disabled"}>📋 Copy Prompt</button>
+          </div>
+        </div>`;
+    }).join("");
+
+    strip.querySelectorAll("[data-copy-batch]").forEach((btn) => {
+      btn.onclick = async () => {
+        const bid = btn.dataset.copyBatch;
+        try {
+          const data = await apiJson(`/api/ai-audit/run/${encodeURIComponent(currentRunId)}/batch-prompt/${encodeURIComponent(bid)}`);
+          await copyText(data.prompt_text || "");
+          showBanner(`Copied ${bid} Fix-As-You-Go prompt! Paste it into a fresh Antigravity chat (Helium High).`);
+        } catch (err) {
+          showBanner(`Could not copy prompt: ${err.message}`, true);
+        }
+      };
+    });
+  }
+
+  function renderStatus() {
+    const st = currentStatus || {};
+    document.getElementById("metric-pdfs").textContent = `${st.pdfs_ready || 0} / ${st.total_selected || 0} PDFs Ready`;
+    document.getElementById("metric-gmail").textContent = `Gmail Index: ${st.gmail_synced_count || 0} UIDs Synced`;
+    const pEl = document.getElementById("portal-status");
+    if (pEl) {
+      pEl.textContent = st.portal_uploaded
+        ? `Portal Register: ${st.portal_indexed_count || 0} rows indexed.`
+        : "Portal Register: not uploaded yet (optional).";
+    }
+    const defCnt = st.fault_summary?.EXTRACTOR_BUG_DEFERRED || 0;
+    const defBar = document.getElementById("deferred-bar");
+    const defBtn = document.getElementById("btn-export-fix-pack");
+    const defTxt = document.getElementById("deferred-text");
+    if (defBar && defBtn && defTxt) {
+      defBar.classList.toggle("show", defCnt > 0);
+      defTxt.textContent = `${defCnt} tricky extractor bug(s) were deferred during inline batch reviews.`;
+      defBtn.textContent = `🔧 Export Deferred Extractor Bugs (${defCnt})`;
+    }
+    renderBatchStrip();
+    renderFilterChips();
+    renderRowsTable();
+  }
+
+  async function loadRunStatus(runId) {
+    if (!runId) return;
+    currentRunId = runId;
+    try {
+      currentStatus = await apiJson(`/api/ai-audit/run/${encodeURIComponent(runId)}/status`);
+      const sel = document.getElementById("batch-size-select");
+      if (sel && currentStatus.batch_size) {
+        const strVal = String(currentStatus.batch_size);
+        if (Array.from(sel.options).some((o) => o.value === strVal)) sel.value = strVal;
+      }
+      renderStatus();
+    } catch (err) {
+      showBanner(`Failed to load run status: ${err.message}`, true);
+    }
+  }
+
+  async function loadRuns(preferredRunId = "") {
+    const sel = document.getElementById("run-select");
+    try {
+      const data = await apiJson("/api/ai-audit/runs");
+      const runs = data.runs || [];
+      if (runs.length === 0) {
+        const d = new Date();
+        const fallback = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+        sel.innerHTML = `<option value="${escHtml(fallback)}">${escHtml(fallback)} (new)</option>`;
+        await loadRunStatus(fallback);
+        return;
+      }
+      sel.innerHTML = runs.map((r) =>
+        `<option value="${escHtml(r.run_id)}">${escHtml(r.run_id)} (${r.pdfs_ready}/${r.total_selected || 0} PDFs)</option>`
+      ).join("");
+      const chosen = preferredRunId && runs.some((r) => r.run_id === preferredRunId) ? preferredRunId : runs[0].run_id;
+      sel.value = chosen;
+      await loadRunStatus(chosen);
+    } catch (err) {
+      showBanner(`Failed to load audit runs: ${err.message}`, true);
+    }
+  }
+
+  function init() {
+    let savedTheme = "light";
+    try { savedTheme = localStorage.getItem(THEME_KEY) || "light"; } catch {}
+    applyTheme(savedTheme);
+
+    document.getElementById("btn-theme-toggle")?.addEventListener("click", () => {
+      applyTheme(document.body.classList.contains("dark") ? "light" : "dark");
+    });
+    document.getElementById("btn-reload-runs")?.addEventListener("click", () => loadRuns(currentRunId));
+    document.getElementById("run-select")?.addEventListener("change", (e) => loadRunStatus(e.target.value));
+    document.getElementById("btn-refresh-results")?.addEventListener("click", async () => {
+      await loadRunStatus(currentRunId);
+      showBanner("Results refreshed.");
+    });
+    document.getElementById("row-search")?.addEventListener("input", (e) => {
+      searchQuery = e.target.value || "";
+      renderRowsTable();
+    });
+
+    document.getElementById("portal-xls-input")?.addEventListener("change", async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      const fd = new FormData();
+      fd.append("run_id", currentRunId);
+      fd.append("file", file);
+      try {
+        const res = await apiJson("/api/ai-audit/upload-portal-xls", { method: "POST", body: fd });
+        showBanner(`Uploaded MineInsu register: ${res.indexed_count} UID rows indexed.`);
+        await loadRunStatus(currentRunId);
+      } catch (err) {
+        showBanner(`Portal upload failed: ${err.message}`, true);
+      } finally {
+        e.target.value = "";
+      }
+    });
+
+    document.getElementById("btn-build-batches")?.addEventListener("click", async () => {
+      const bsize = Number(document.getElementById("batch-size-select")?.value || 12);
+      try {
+        const res = await apiJson("/api/ai-audit/build-batches", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ run_id: currentRunId, batch_size: bsize, only_pending: false }),
+        });
+        showBanner(`Built ${res.batches_built} batch(es) covering ${res.total_selected} policies (${res.batch_size}/batch).`);
+        await loadRunStatus(currentRunId);
+      } catch (err) {
+        showBanner(`Build batches failed: ${err.message}`, true);
+      }
+    });
+
+    document.getElementById("btn-refresh-pending")?.addEventListener("click", async () => {
+      const bsize = Number(document.getElementById("batch-size-select")?.value || 12);
+      try {
+        const res = await apiJson(`/api/ai-audit/run/${encodeURIComponent(currentRunId)}/refresh-pending`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ batch_size: bsize }),
+        });
+        showBanner(`Re-extracted ${res.batches_built} pending batch(es) (skipped ${res.skipped_reviewed} reviewed).`);
+        await loadRunStatus(currentRunId);
+      } catch (err) {
+        showBanner(`Refresh pending failed: ${err.message}`, true);
+      }
+    });
+
+    document.getElementById("btn-export-fix-pack")?.addEventListener("click", async () => {
+      try {
+        const res = await apiJson(`/api/ai-audit/run/${encodeURIComponent(currentRunId)}/export-fix-pack`, { method: "POST" });
+        showBanner(`Exported ${res.count} deferred bug(s) to ${res.fix_pack_path}`);
+      } catch (err) {
+        showBanner(`Export failed: ${err.message}`, true);
+      }
+    });
+
+    loadRuns();
+  }
+
+  document.addEventListener("DOMContentLoaded", init);
+})();

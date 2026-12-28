@@ -49,10 +49,11 @@ insurance_extractor_v4_beta/
 │       ├── card_renderer.js    # Builds each policy card, fields grid & validation banner
 │       ├── portal_setup.js     # Dark searchable comboboxes for mineinsu Portal Setup
 │       ├── modals.js           # Settings (3 tabs), Extraction Health, Benchmark, Custom Ask modals
+│       ├── audit_dashboard.js  # Light-first AI Audit Suite dashboard (/audit) logic & XSS-safe diffs
 │       └── workstation.js      # Top bar controls, Classic/Pro 3-Col view, Focus/All scroll
 ├── templates/
 │   ├── index.html              # Main Workstation HTML shell
-│   └── studio.html             # Experimental Studio UI (/studio)
+│   └── audit.html              # AI Audit Suite Dashboard (/audit)
 ├── extension/                  # Chrome MV3 Extension (load unpacked from this folder)
 │   ├── manifest.json           # Extension permissions & script wiring (Gmail + mineinsu + :5052)
 │   ├── background.js           # Message hub, download folder routing, MAIN-world click/date helpers

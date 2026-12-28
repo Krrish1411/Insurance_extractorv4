@@ -524,6 +524,141 @@ def build_ai_audit_batches(run_id, batch_size=DEFAULT_BATCH_SIZE, only_pending=F
     }
 
 
+def sanitize_batch_id(batch_id):
+    clean = re.sub(r"[^A-Za-z0-9_-]+", "", str(batch_id or "").strip())
+    return clean[:40]
+
+
+def get_batch_prompt_text(run_id, batch_id):
+    rid = sanitize_run_id(run_id)
+    bid = sanitize_batch_id(batch_id)
+    if not bid:
+        raise ValueError("Invalid batch_id")
+    path = os.path.join(_batches_dir(rid), f"{bid}_prompt.md")
+    if not os.path.isfile(path):
+        raise FileNotFoundError(f"Prompt not found for {rid}/{bid}")
+    with open(path, "r", encoding="utf-8") as fh:
+        return fh.read()
+
+
+def _normalize_diffs(row):
+    raw_diffs = row.get("diffs")
+    if not isinstance(raw_diffs, list):
+        raw_diffs = row.get("mismatches") if isinstance(row.get("mismatches"), list) else []
+    out = []
+    for d in raw_diffs:
+        if isinstance(d, dict):
+            out.append({
+                "field": str(d.get("field") or ""),
+                "pdf_val": str(d.get("pdf_val") if d.get("pdf_val") is not None else d.get("expected", "")),
+                "extractor_val": str(d.get("extractor_val") if d.get("extractor_val") is not None else d.get("extracted", "")),
+                "excel_val": str(d.get("excel_val") if d.get("excel_val") is not None else ""),
+                "portal_val": str(d.get("portal_val") if d.get("portal_val") is not None else ""),
+                "gmail_val": str(d.get("gmail_val") if d.get("gmail_val") is not None else ""),
+                "note": str(d.get("note") or ""),
+            })
+        elif d:
+            out.append({"field": "note", "pdf_val": "", "extractor_val": "", "excel_val": "", "portal_val": "", "gmail_val": "", "note": str(d)})
+    return out
+
+
+def get_run_status(run_id):
+    rid = sanitize_run_id(run_id)
+    rdir = _run_dir(rid)
+    cfg = _load_json(_config_path(rid), {})
+    manifest = _load_json(_manifest_path(rid), {})
+    gmail_index = _load_json(GMAIL_UID_INDEX_PATH, {})
+    portal_index = _load_json(_portal_index_path(rid), {})
+    bdir, rdir_res = _batches_dir(rid), _results_dir(rid)
+
+    batch_files = sorted(
+        f for f in (os.listdir(bdir) if os.path.isdir(bdir) else [])
+        if re.fullmatch(r"batch_\d+\.json", f)
+    )
+    batches = []
+    merged_rows = []
+    fault_summary = {b: 0 for b in FAULT_BUCKETS}
+
+    for bf in batch_files:
+        bid = bf[:-5]
+        bdata = _load_json(os.path.join(bdir, bf), {})
+        bpolicies = bdata.get("policies") if isinstance(bdata.get("policies"), list) else []
+        by_uid = {str(p.get("uid") or ""): p for p in bpolicies if isinstance(p, dict)}
+        prompt_ready = os.path.isfile(os.path.join(bdir, f"{bid}_prompt.md"))
+        res_path = os.path.join(rdir_res, f"{bid}_result.json")
+        result_ready = os.path.isfile(res_path)
+        fault_counts = {b: 0 for b in FAULT_BUCKETS}
+
+        if result_ready:
+            rdata = _load_json(res_path, {})
+            rpolicies = rdata.get("policies") if isinstance(rdata.get("policies"), list) else []
+            for rr in rpolicies:
+                if not isinstance(rr, dict):
+                    continue
+                uid = str(rr.get("uid") or "").strip()
+                base = by_uid.get(uid, {})
+                ex = base.get("excel_row") if isinstance(base.get("excel_row"), dict) else {}
+                gm = base.get("gmail") if isinstance(base.get("gmail"), dict) else {}
+                bucket = str(rr.get("fault_bucket") or "NO_MAIL_UID").strip().upper()
+                if bucket not in fault_counts:
+                    bucket = "NO_MAIL_UID" if gm.get("gmail_status") == "NO_MAIL_UID" else "GMAIL_CONFLICT"
+                fault_counts[bucket] += 1
+                fault_summary[bucket] += 1
+                merged_rows.append({
+                    "batch_id": bid,
+                    "uid": uid,
+                    "policy_no": str(rr.get("policy_no") or ex.get("policy_no") or ""),
+                    "client_name": str(rr.get("client_name") or ex.get("client_name") or ""),
+                    "insurer": str(rr.get("insurer") or ex.get("ins_com") or ""),
+                    "fault_bucket": bucket,
+                    "fix_summary": str(rr.get("fix_summary") or ""),
+                    "diffs": _normalize_diffs(rr),
+                    "gmail_status": str(gm.get("gmail_status") or ("FOUND" if gm.get("subject") else "NO_MAIL_UID")),
+                    "gmail_subject": str(rr.get("gmail_subject") or gm.get("subject") or ""),
+                    "gmail_link": str(rr.get("gmail_link") or gm.get("link") or ""),
+                    "pdf_url": f"/api/ai-audit/pdf/{rid}/{uid}" if uid else "",
+                    "needs_pdf_vision": bool(base.get("needs_pdf_vision", False)),
+                    "ai_verdict": str(rr.get("ai_verdict") or rr.get("notes") or ""),
+                })
+
+        batches.append({
+            "batch_id": bid,
+            "count": int(bdata.get("policy_count") or len(bpolicies)),
+            "prompt_ready": prompt_ready,
+            "result_ready": result_ready,
+            "fault_counts": fault_counts,
+        })
+
+    return {
+        "run_id": rid,
+        "exists": os.path.isdir(rdir),
+        "pdfs_ready": len(manifest),
+        "total_selected": int(cfg.get("total_selected") or 0),
+        "batch_size": clamp_batch_size(cfg.get("batch_size")),
+        "gmail_synced_count": len(gmail_index),
+        "portal_uploaded": bool(portal_index),
+        "portal_indexed_count": len(portal_index),
+        "batches": batches,
+        "merged_rows": merged_rows,
+        "fault_summary": fault_summary,
+    }
+
+
+def export_deferred_fix_pack(run_id):
+    rid = sanitize_run_id(run_id)
+    status = get_run_status(rid)
+    deferred = [r for r in status["merged_rows"] if r["fault_bucket"] == "EXTRACTOR_BUG_DEFERRED"]
+    out_path = os.path.join(_run_dir(rid), "extractor_fix_pack.json")
+    payload = {
+        "run_id": rid,
+        "exported_at": datetime.now().isoformat(),
+        "count": len(deferred),
+        "items": deferred,
+    }
+    _save_json_atomic(out_path, payload)
+    return {"run_id": rid, "count": len(deferred), "fix_pack_path": out_path, "items": deferred}
+
+
 def list_audit_runs():
     if not os.path.isdir(AUDIT_DATA_DIR):
         return []

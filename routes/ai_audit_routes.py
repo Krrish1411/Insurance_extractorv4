@@ -3,7 +3,7 @@
 import os
 import tempfile
 import traceback
-from flask import Blueprint, jsonify, request, send_file
+from flask import Blueprint, jsonify, render_template, request, send_file
 
 from core import ai_audit_engine as audit_eng
 from core.benchmark_engine import DEFAULT_BENCHMARK_DIR
@@ -79,6 +79,60 @@ def api_ai_audit_build_batches():
             batch_size=batch_size,
             only_pending=only_pending,
         )
+        return jsonify({"ok": True, **res})
+    except Exception as exc:
+        traceback.print_exc()
+        return jsonify({"ok": False, "error": str(exc)}), 500
+
+
+@ai_audit_bp.route("/audit", methods=["GET"])
+def page_ai_audit_dashboard():
+    return render_template("audit.html")
+
+
+@ai_audit_bp.route("/api/ai-audit/run/<run_id>/status", methods=["GET"])
+def api_ai_audit_run_status(run_id):
+    try:
+        return jsonify({"ok": True, **audit_eng.get_run_status(run_id)})
+    except Exception as exc:
+        traceback.print_exc()
+        return jsonify({"ok": False, "error": str(exc)}), 500
+
+
+@ai_audit_bp.route("/api/ai-audit/run/<run_id>/batch-prompt/<batch_id>", methods=["GET"])
+def api_ai_audit_batch_prompt(run_id, batch_id):
+    try:
+        text = audit_eng.get_batch_prompt_text(run_id, batch_id)
+        return jsonify({"ok": True, "batch_id": audit_eng.sanitize_batch_id(batch_id), "prompt_text": text})
+    except FileNotFoundError as exc:
+        return jsonify({"ok": False, "error": str(exc)}), 404
+    except ValueError as exc:
+        return jsonify({"ok": False, "error": str(exc)}), 400
+    except Exception as exc:
+        traceback.print_exc()
+        return jsonify({"ok": False, "error": str(exc)}), 500
+
+
+@ai_audit_bp.route("/api/ai-audit/run/<run_id>/refresh-pending", methods=["POST"])
+def api_ai_audit_refresh_pending(run_id):
+    try:
+        data = request.get_json(silent=True) or {}
+        batch_size = audit_eng.clamp_batch_size(data.get("batch_size")) if data.get("batch_size") else None
+        res = audit_eng.build_ai_audit_batches(
+            run_id=audit_eng.sanitize_run_id(run_id),
+            batch_size=batch_size or audit_eng.DEFAULT_BATCH_SIZE,
+            only_pending=True,
+        )
+        return jsonify({"ok": True, **res})
+    except Exception as exc:
+        traceback.print_exc()
+        return jsonify({"ok": False, "error": str(exc)}), 500
+
+
+@ai_audit_bp.route("/api/ai-audit/run/<run_id>/export-fix-pack", methods=["POST"])
+def api_ai_audit_export_fix_pack(run_id):
+    try:
+        res = audit_eng.export_deferred_fix_pack(run_id)
         return jsonify({"ok": True, **res})
     except Exception as exc:
         traceback.print_exc()
