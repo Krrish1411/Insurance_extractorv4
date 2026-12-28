@@ -447,7 +447,10 @@ def test_extension_api_roundtrip():
         assert r4.status_code == 200
         act = r4.get_json()
         assert act["client_group_code"] == "12899"
-        assert act["agent_info"]["phone"] == "9909478191"
+        from core.agent_db import agent_db
+        expected_ag = agent_db.get_agent("TPA0134")
+        assert expected_ag is not None, "Expected TPA0134 in local agent workbook"
+        assert act["agent_info"]["phone"] == expected_ag["phone"] and len(expected_ag["phone"]) >= 10
 
         # 5. Top 50 Records Unique ID captured by Policy No (pure Unique ID only, no leading dash!)
         r5 = client.post("/api/case/unique-id", json={"policy_no": "D309373994", "unique_id": "13099"})

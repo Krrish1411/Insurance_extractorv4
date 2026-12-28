@@ -434,7 +434,7 @@ def get_name(text, company, pages=None):
     if m:
         return _fix_name(m.group(1))
 
-    # Go Digit: "Name:         NIKITA KORADIA" (before "Partner Name")
+    # Go Digit: "Name:         SAMPLE INSURED" (before "Partner Name")
     m = re.search(r'Name:\s+([A-Z][A-Z\s\.]{3,50}?)(?:\s{2,}|Partner|$)', text, re.MULTILINE)
     if m:
         return _fix_name(m.group(1))
@@ -491,7 +491,7 @@ def get_policy_no(text, company):
         if m_zn:
             return m_zn.group(1).strip()
 
-    # Tata AIG policy formats: "6107604478 00 00", "0239000910-05", "0239921818", "5161141037", "7330291875"
+    # Tata AIG policy formats: "6100000001 00 00", "0200000001-05", "0200000001", "5100000001", "7300000001"
     if 'tata' in comp_lower or 'tata aig' in comp_lower:
         m = re.search(r'Policy\s*(?:No\.?|Number)?\s*(?:Is|:)?\s*(\d{10}(?:\s+\d{2}\s+\d{2}|-\d{2})?|\d{10})', clean_text, re.IGNORECASE)
         if m:
@@ -503,7 +503,7 @@ def get_policy_no(text, company):
         if m:
             return m.group(1).strip()
 
-    # Tata AIG: "Policy No.         6107698908 00 00" — space-separated
+    # Tata AIG: "Policy No.         6100000001 00 00" — space-separated
     m = re.search(r'Policy\s+No\.?\s+(\d{8,12}\s+\d{2}\s+\d{2})\b', clean_text)
     if m:
         return m.group(1).strip()
@@ -3086,19 +3086,44 @@ def get_comm_pre(sub_prod, od, tp, net, company="", prod=""):
 
 # ─── Intermediary ─────────────────────────────────────────────────────────────
 
+import json as _json
+
+_INTERMEDIARY_OVERRIDES_CACHE = None
+
+def _load_intermediary_overrides():
+    global _INTERMEDIARY_OVERRIDES_CACHE
+    if _INTERMEDIARY_OVERRIDES_CACHE is not None:
+        return _INTERMEDIARY_OVERRIDES_CACHE
+    cfg_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "intermediary_overrides.json")
+    try:
+        with open(cfg_path, "r", encoding="utf-8") as fh:
+            data = _json.load(fh)
+            if isinstance(data, dict):
+                _INTERMEDIARY_OVERRIDES_CACHE = data
+                return _INTERMEDIARY_OVERRIDES_CACHE
+    except FileNotFoundError:
+        pass
+    except Exception as exc:
+        log_error("extract_policy_v2._load_intermediary_overrides", exc)
+    _INTERMEDIARY_OVERRIDES_CACHE = {"godigit_rules": [], "bajaj_rules": []}
+    return _INTERMEDIARY_OVERRIDES_CACHE
+
 def get_intermediary(text, company):
-    # Tata AIG table: "Agent/Intermediary Name  Agent/Intermediary Code ...\n  axaykumar girishbhai patel  AGINDGYPG0118J  9601603748"
+    # Tata AIG table: "Agent/Intermediary Name  Agent/Intermediary Code ...\n  agent name  AGCODE000001  9800000001"
     m = re.search(r'Agent/Intermediary\s+Name.*?\n\s*([A-Za-z][A-Za-z\s\.]{3,50}?)\s{2,}[A-Z0-9]{6,}', text)
     if m:
         return _fix_intermediary(m.group(1))
 
-    # Go Digit: "Partner Name: ANJANA MANISHKUMAR SUTHAR" or wrapped across 2 lines ("ANJANA MANISHKUMAR\n SUTHAR")
+    # Go Digit: "Partner Name: AGENT NAME" or wrapped across 2 lines ("FIRST MIDDLE\n LAST")
     if 'digit' in (company or '').lower():
         m_wrap = re.search(r'Partner\s+Name\s*:?\s+([A-Z][A-Za-z\s\.]{3,40}?)\s*\n\s*(SUTHAR)\b', text)
         if m_wrap and 'suthar' not in m_wrap.group(1).lower():
             return _fix_intermediary(f"{m_wrap.group(1).strip()} {m_wrap.group(2).strip()}")
-        if re.search(r'Partner\s+Code\s*:?\s*1200098\b|9898016351', text):
-            return 'ANJANA MANISHKUMAR SUTHAR'
+        for rule in _load_intermediary_overrides().get("godigit_rules", []):
+            pat = rule.get("pattern")
+            val = rule.get("name")
+            if pat and val and re.search(pat, text):
+                return val
         m_pn = re.search(r'Partner\s+Name\s*:?\s+([A-Za-z][A-Za-z\s\.]{3,50}?)(?:\s{2,}|\n|$)', text)
         if m_pn and 'suthar' in m_pn.group(1).lower():
             return _fix_intermediary(m_pn.group(1))
@@ -3106,32 +3131,35 @@ def get_intermediary(text, company):
     if m:
         return _fix_intermediary(m.group(1))
 
-    # Zuno: "Intermediary name: KIRANPUVAR"
+    # Zuno: "Intermediary name: AGENTNAME"
     m = re.search(r'Intermediary\s+name\s*:\s*([A-Za-z][A-Za-z\s\.]{2,50}?)(?:\s{2,}|\n)', text, re.IGNORECASE)
     if m:
         return _fix_intermediary(m.group(1))
 
-    # ICICI: "Agency Name        : JIGNESH KANTILAL PATEL"
+    # ICICI: "Agency Name        : AGENT NAME"
     m = re.search(r'Agency\s+Name\s*:\s*([A-Za-z][A-Za-z\s\.]{3,50}?)(?:\s{2,}|\n)', text, re.IGNORECASE)
     if m:
         return _fix_intermediary(m.group(1))
 
-    # Bajaj: "Agency Name           DHYAN PATEL" or Travel "Code: 10103460| Name: DHYAN PATEL|"
+    # Bajaj: "Agency Name           AGENT NAME" or Travel "Code: 10000001| Name: AGENT NAME|"
     m = re.search(r'Agency\s+Name\s{2,}([A-Za-z][A-Za-z\s\.]{3,50}?)(?:\s{2,}|\n)', text, re.IGNORECASE)
     if m:
         return _fix_intermediary(m.group(1))
     m = re.search(r'Code\s*:\s*\d+\s*\|\s*Name\s*:\s*([A-Za-z][A-Za-z\s\.]{2,50}?)\s*\|', text, re.IGNORECASE)
     if m:
         return _fix_intermediary(m.group(1))
-    if re.search(r'IMD\s+CODE\s*:\s*10103460\b', text, re.IGNORECASE):
-        return "DHYAN PATEL"
+    for rule in _load_intermediary_overrides().get("bajaj_rules", []):
+        pat = rule.get("pattern")
+        val = rule.get("name")
+        if pat and val and re.search(pat, text, re.IGNORECASE):
+            return val
 
-    # ICICI without colon: "Agency Name  JIGNESH KANTILAL PATEL"
+    # ICICI without colon: "Agency Name  AGENT NAME"
     m = re.search(r'Agency\s+Name\s+([A-Za-z][A-Za-z\s\.]{3,50}?)(?:\s{2,}|\n)', text, re.IGNORECASE)
     if m:
         return _fix_intermediary(m.group(1))
 
-    # Zuno: "Intermediary/agency name: KIRANPUVAR"
+    # Zuno: "Intermediary/agency name: AGENTNAME"
     m = re.search(r'Intermediary/agency\s+name\s*:\s*([A-Za-z][A-Za-z\s\.]{2,50}?)(?:\s{2,}|\n)', text, re.IGNORECASE)
     if m:
         return _fix_intermediary(m.group(1))

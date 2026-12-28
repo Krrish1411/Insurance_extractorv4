@@ -1,6 +1,6 @@
 # Project State & Roadmap — Insurance Extractor Beta v4 Pro
 
-> **Last Verified:** 2026-12-25
+> **Last Verified:** 2026-12-28
 > **Live Port:** `http://localhost:5052`
 > **Test Status:** `test_system.py` (11/11 PASS) & `test_accuracy.py` (12/12 PASS)
 > **GitHub Backup:** Private repo `https://github.com/Krrish1411/Insurance_extractor-.git` (`main` branch, clean code + extension only)
@@ -23,7 +23,8 @@
 - ✅ **Phase 2 Audit Safety Complete:** `core/error_logger.py`, atomic `.tmp.xlsx` + `os.replace()` save in `core/excel_writer.py`, `_detect_gst_multiplier()` + wider OCR fallback in `extract_policy_v2.py`, and XSS escaping in `extension/gmail/audit.js`.
 - ✅ **Phase 3 Cleanup Complete:** Removed unused `templates/studio.html` + `/studio` route + `✨ Studio` link; updated stale `:5051` refs to `:5052`.
 - ✅ **Phase 4 Foundation Complete:** Added `core/day_end_verifier.py` (stdlib HTML `.xls` parser + 5-bucket reconciliation).
-- ✅ **Phase 5 Queue Ready:** Generated `data/dec15_benchmark_queue.json` (**140 Dec 15+ items**, skipped Row 391 `6207059428`). Ready to download real post-Dec 15 PDFs for dual-format parser updates.
+- ✅ **Phase 5 Queue Ready:** Generated `data/dec15_benchmark_queue.json` (**140 Dec 15+ items**, skipped Row 391 — duplicate/invalid entry). Ready to download real post-Dec 15 PDFs for dual-format parser updates.
+- ✅ **Privacy & PII Hygiene (Phase 1 Cleanup):** Externalized Go Digit & Bajaj partner overrides to gitignored `data/intermediary_overrides.json`, scrubbed real names/phones/emails/policy IDs from code, tests, and memory files (local commit only until Phase 3).
 - ✅ **Surgical Non-Rule Pass Complete:** Wired `_file_lock` + PID/TID atomic save, `_detect_gst_multiplier()`, `log_error()`, hardened 3-Way Day-End Verifier UI (`/api/day-end-verify`), and `dec15_plus` Benchmark mode (**122/122 cached PDFs, `DIFF_COUNT=0`**).
 - ✅ **Interconnectivity, Package IDV=0 Warning & Renewal Quote / Manual UID Complete:** Full category-switch cascade (`Age ↔ Discount`, `health_members` stash/hide, `portal_mapping` reset, `mail_parsed` backfill), Package `IDV=0` yellow warning, `📝 Quote Mode` (blank Excel Pol/Exp), and inline `Save UID` (1-step Master Excel + Gmail Batch/Insert sync).
 - ✅ Clean code + extension backed up to private GitHub repo.

@@ -32,11 +32,14 @@ def run_tests():
     ag_data = resp.get_json()
     assert ag_data["found"] is True
     agent = ag_data["agent"]
-    assert agent["code"] == "TPA0134"
-    assert agent["name"] == "SANJAY RAMNIKBHAI PATEL"
-    assert agent["sm"] == "DIPESH"
-    assert agent["phone"] == "9909478191"
-    assert agent["email"] == "sanjaykothia2418@gmail.com"
+    from core.agent_db import agent_db
+    expected_ag = agent_db.get_agent("TPA0134")
+    assert expected_ag is not None, "Expected TPA0134 in local agent workbook"
+    assert agent["code"] == expected_ag["code"]
+    assert agent["name"] == expected_ag["name"] and len(agent["name"]) > 0
+    assert agent["sm"] == expected_ag["sm"]
+    assert agent["phone"] == expected_ag["phone"] and len(agent["phone"]) >= 10
+    assert agent["email"] == expected_ag["email"] and "@" in agent["email"]
     print(f"  ✓ Agent lookup verified for TPA0134: {agent['name']} | Phone: {agent['phone']} | Email: {agent['email']}")
 
     # Case-insensitivity check

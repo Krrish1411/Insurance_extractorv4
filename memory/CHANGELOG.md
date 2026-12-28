@@ -2,6 +2,10 @@
 
 *(Keep only the latest 10 entries; newest at top.)*
 
+## 2026-12-28 — Phase 1: Privacy & PII Hygiene
+- **Externalized Overrides (`extract_policy_v2.py`, gitignored `data/intermediary_overrides.json`):** Added cached `_load_intermediary_overrides()` helper and moved live Go Digit (`1200098`) and Bajaj (`10103460`) partner override rules out of tracked code into gitignored `data/intermediary_overrides.json` (100% identical local extraction).
+- **Scrubbed Hardcoded PII (`extract_policy_v2.py`, `test_system.py`, `test_accuracy.py`, `memory/STATE.md`, `memory/CHANGELOG.md`):** Replaced literal personal names/phones/emails/policy IDs in comments, tests, and memory logs with anonymized examples and dynamic `core.agent_db.agent_db.get_agent("TPA0134")` assertions.
+
 ## 2026-12-25 — Category-Switch Interconnectivity, Package IDV=0 Warning, Quote Mode & Manual UID
 - **Category-Switch Interconnectivity (`core/session_manager.py`, `static/js/card_renderer.js`, `static/js/workstation.js`, `static/js/api.js`, `extension/mineinsu_content.js`):** Added `_align_category_fields()` + `refreshStructuralCardDom()` so switching `Health ↔ Motor ↔ Commercial ↔ SME` cleanly switches `Age (Max Age) ↔ Discount % (Manual)`, hides/stashes `health_members`, restores skipped `mail_parsed` hints (`discount`/`ncb`/`age`), clears stale `portal_mapping` & `od_tp_saod_conflict`, syncs `portal_fuel` & Package `NCB=0`, and locks Extension Page 2 Health detection strictly to `f.prod === "Health"`.
 - **Package `IDV = 0` Warning (`core/validator.py`):** Added yellow warning (`"Package policy has IDV = 0 — please verify IDV"`) for Motor/CV/SME Package & Bundled policies when `IDV = 0`, while keeping blank Motor IDV as Error and `SA TP` `IDV = 0` clean.
@@ -19,7 +23,7 @@
 - **Batch IDs Reply Fix (`extension/gmail_content.js`):** Ensured `startBatchSendUniqueIds()` appends `uid_extra_msg` and accepted `CO = <actual>` for both single and grouped multi-entry (`N ENTRY` Travel) threads, matching single `Insert Unique ID`.
 
 ## 2026-12-19 (5) — Phase 5: Dec 15+ Benchmark Queue Generated
-- **Benchmark Queue (`data/dec15_benchmark_queue.json`, gitignored):** Generated **140 clean post-Dec 15 items** from `DEC 26 SHEET (1).xlsx` (skipped Row 391 `6207059428`): Bajaj 79, Tata AIG 19, Go Digit 12, Zuno 7, ICICI 4, Liberty 4.
+- **Benchmark Queue (`data/dec15_benchmark_queue.json`, gitignored):** Generated **140 clean post-Dec 15 items** from `DEC 26 SHEET (1).xlsx` (skipped Row 391 — duplicate/invalid entry): Bajaj 79, Tata AIG 19, Go Digit 12, Zuno 7, ICICI 4, Liberty 4.
 
 ## 2026-12-19 (4) — Phase 4: 3-Way Day-End Verifier Foundation
 - **New Module (`core/day_end_verifier.py`):** Zero-dependency stdlib HTML `.xls` parser (`parse_html_xls`) for MineInsu `PutUpRegister.xls` exports + 5-bucket reconciliation (`matched`, `amount_mismatch`, `missing_in_portal`, `missing_in_excel`, `missing_uid_in_mail`).
