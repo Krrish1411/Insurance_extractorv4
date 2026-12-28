@@ -2,6 +2,21 @@
 
 *(Keep only the latest 10 entries; newest at top.)*
 
+## 2026-12-28 (16) — Phase 04 (Wave A Finale): Oriental & Chola + Push #1
+- **Policy Numbers (`extract_policy_v2.py`):** Added Oriental (`Policy No. : ...`) and Cholamandalam (`Policy/Certificate Number: ...`) matches in `get_policy_no()` before the generic fallback.
+- **Oriental Health Premium (`extract_policy_v2.py`):** Added `Gross Premium : ...` fallback in `get_premiums()` setting `net` and `gross` when `net` is blank.
+
+## 2026-12-28 (15) — Phase 03 (Wave A): Zuno `SmartDrive` TP & Net
+- **Zuno `SmartDrive` Labels (`extract_policy_v2.py`):** Added `TOTAL SECTION I, II AND III PREMIUM` (`tp`) and `TOTAL PREMIUM (SECTION I + II + III + IV)` (`net`) inside the Zuno `get_premiums()` loop.
+
+## 2026-12-28 (14) — Phase 02 (Wave A): Tata AIG 2026 Redesign
+- **Vehicle Fields (`extract_policy_v2.py`):** Added colon-separated `Make/Model/Variant:`, `Mfg Year:`, and `CC/ KW:` lookups under Tata AIG in `get_vehicle()` while preserving pre-15-Dec patterns.
+- **Swapped Sections (`extract_policy_v2.py`):** Added mid-Dec 2026 Tata AIG handler in `get_premiums()` mapping `Total Liability Premium (A) + Total Legal Liability Premium (B)` → `tp` and `Total Own Damage Premium (D)` → `od`.
+
+## 2026-12-28 (13) — Phase 01 (Wave A): Go Digit Name, Mfg Year & Offset OD/TP
+- **Go Digit Name Guard (`extract_policy_v2.py`):** Added left-column `m_dg_lr` regex in `get_name()` to capture insured name before `Partner Name` / second `Name` column on 2-column rows.
+- **Go Digit Mfg Year & OD (`extract_policy_v2.py`):** Added `Year of Manufacture` regex in `get_vehicle()` and broadened `Own Damage Premium` fallback regex in `get_premiums()` to handle `` ` `` / `₹` / `Rs.` glyph variants without matching `Basic` or `Total` lines.
+
 ## 2026-12-28 (12) — Hotfix Phase 2: `AUDIT_RULES.md`, Calibrated Prompts & HTML Workbench
 - **Permanent Rulebook (`memory/AUDIT_RULES.md`):** Locked financial/math tolerances (`₹5` rounding, `<= ₹200` Excel `OD + TP`, 3W/CV Portal GST exception, 15/12/2026 Tata AIG `Others (D)` cutoff), Schedule-only/Package NCB rules, Mail-priority Fuel split, Portal dropdown flexibility, Pending/Endorsement info tags, and HTML Workbench requirements.
 - **Prompt Calibration (`core/ai_audit_engine.py`):** Wired `memory/AUDIT_RULES.md` into `_render_batch_prompt_md()`, `get_commander_prompt_text()`, and the Subagent Task Template.
@@ -28,21 +43,3 @@
 ## 2026-12-28 (7) — Hotfix: Cheque Amount Fallback & TP Conversion NCB Blank
 - **Cheque Amount Excel Sync (`core/mis_builder.py`, `core/session_manager.py`, `static/js/card_renderer.js`, `static/js/workstation.js`):** Defaulted blank `chq_amount` to `total_pre` for `CHEQUE` rows (both backend Col Z and local preview), and called `syncFieldBackend(fileId, 'chq_amount', ...)` when switching `payment_mode` to `CHEQUE`.
 - **TP NCB Blank (`core/mis_builder.py`, `core/session_manager.py`, `static/js/workstation.js`):** Cleared `ncb` and skipped `ncb_hint` backfill whenever `sub_product` is TP (`sa tp`, `liability`, `tp only`, or `\btp\b`), while keeping Motor/Commercial Package `NCB = "0"` intact.
-
-## 2026-12-28 (6) — AI Audit Phase 3: 1-Click Dashboard, Live Fix Status & Pending Re-Extract
-- **Dashboard Routes (`core/ai_audit_engine.py`, `routes/ai_audit_routes.py`):** Added `GET /audit`, `GET /api/ai-audit/run/<run_id>/status`, `GET /api/ai-audit/run/<run_id>/batch-prompt/<batch_id>`, `POST /api/ai-audit/run/<run_id>/refresh-pending`, and `POST /api/ai-audit/run/<run_id>/export-fix-pack` (`extractor_fix_pack.json`).
-- **Light-First Dashboard (`templates/audit.html`, `static/js/audit_dashboard.js`, `templates/index.html`):** Built zero-CDN Light/Dark dashboard with 3-step workflow strip, batch pills (1-click Copy Prompt & Refresh), 7-bucket fault filter chips (default `All Action Needed`), XSS-safe diff table with 1-click Open PDF/Gmail, deferred Fix-Pack bar, and header link from `index.html`.
-
-## 2026-12-28 (5) — AI Audit Phase 2: Lightning Gmail Sync & 12-Policy Batch Packager
-- **Gmail Sync (`extension/gmail/audit.js`, `extension/background.js`):** Captured `matchedUidMap` from read-only `view=pt` + cached/snippet UID hits (zero mail opens), fixed pre-existing `resultsEl`→`resEl` bug, and added **`⚡ Sync N Gmail Subjects to AI Audit (:5052)`** routed cleanly via background worker bridge.
-- **Sync, Portal Upload & Batch Packager (`core/ai_audit_engine.py`, `routes/ai_audit_routes.py`):** Added `/api/ai-audit/gmail-sync` (`gmail_uid_index.json`), `/api/ai-audit/upload-portal-xls` (`portal_index.json`), `_compact_layout_text()` (pages 1–3, `5500` chars cap), and `/api/ai-audit/build-batches` (`batch_XX.json` + Fix-As-You-Go `batch_XX_prompt.md`, clamped `5–15`, default `12`, `only_pending` carry-forward).
-
-## 2026-12-28 (4) — AI Audit Phase 1: Audit vs Benchmark UI Split & Safe UID Vault Downloader
-- **Audit Engine (`core/ai_audit_engine.py`):** Added run manager, UID range/list queue builder (clamped batch size `12`/`15`), legacy benchmark cache fallback, and atomic manifest/config storage under gitignored `data/ai_audit/` and `~/Downloads/Entry/audit_vault/`.
-- **Flask Blueprint (`routes/ai_audit_routes.py`, `app.py`):** Added `/api/ai-audit/runs`, `/api/ai-audit/queue`, `/api/ai-audit/ingest` (with `is_safe_ingest_path`), and inline `/api/ai-audit/pdf/<run_id>/<uid>`.
-- **Extension Split (`extension/mineinsu_content.js`, `extension/background.js`):** Added 2-tab toggle separating **AI Audit Suite** (Run ID, Min/Max UID, optional UID list, 12/batch indicator, Download/Stop/Open `:5052/audit`) from **Regression Benchmark Lab** (preserved untouched), with isolated `auditRouteState` download routing.
-
-## 2026-12-28 (3) — Phase 3: Comparator `.xls` Support & Dead Stub Cleanup
-- **HTML `.xls` Support (`compare_excel/compare_excels.py`):** Added repo root to `sys.path`, imported `parse_html_xls` from `core.day_end_verifier`, extended `_find_two_excels()` to discover both `*.xlsx` and `*.xls`, and loaded `.xls` files into the same `(sname, headers, records)` shape while leaving `.xlsx` handling unchanged.
-- **Dead Stubs Removed (`core/insurers/`):** Removed 5 unused placeholder files (`bajaj.py`, `godigit.py`, `hdfc_icici.py`, `tata_aig.py`, `others.py`) and `__init__.py` after confirming zero imports; updated `memory/PROJECT_MAP.md`.
-- **Verification:** `PARSE_HTML_XLS_WIRED_OK`, `CORE_INSURERS_REMOVED_OK`, `XLS_SMOKE_TEST_OK`, `test_system.py` (11/11 PASS), `test_accuracy.py` (12/12 PASS), **`CACHED_PDFS_CHECKED=333 | DIFF_COUNT=0` (`ZERO_DIFF_GATE_PASSED`)**.

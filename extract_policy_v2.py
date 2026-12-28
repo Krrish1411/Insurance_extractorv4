@@ -604,6 +604,16 @@ def get_policy_no(text, company):
     if m:
         return m.group(1).strip()
 
+    if 'oriental' in comp_lower:
+        m_or = re.search(r'Policy\s*No\.?\s*:\s*(\d{6}/\d{2}/\d{4}/\d+)', clean_text, re.IGNORECASE)
+        if m_or:
+            return m_or.group(1).strip()
+
+    if 'cholamandalam' in comp_lower:
+        m_ch = re.search(r'(?:Policy|Certificate)\s+Number\s*:\s*(\d{4}/\d{6,10}/\d{3}/\d{2})', clean_text, re.IGNORECASE)
+        if m_ch:
+            return m_ch.group(1).strip()
+
     # Generic
     m = re.search(r'Policy\s*(?:No|Number)\.?\s*[:\-]?\s*([A-Z0-9][A-Z0-9\-/\s]{4,30}?)(?:\n|\s{2,}|$)', clean_text, re.MULTILINE)
     if m:
@@ -2737,6 +2747,13 @@ def get_premiums(text, company, pages=None, col_text=""):
             ll_val = float(ll.group(1).replace(',', '')) if ll else 0
             if base_tp > 0:
                 r['tp'] = str(int(round(base_tp + pa_val + ll_val)))
+
+    if 'oriental' in comp_lower and not r['net']:
+        m_or_gp = re.search(r'Gross\s+Premium\s*:\s*([\d,]+\.?\d*)', text, re.IGNORECASE)
+        if m_or_gp:
+            val = clean_amount(m_or_gp.group(1))
+            r['net'] = val
+            r['gross'] = r['gross'] or val
 
     # ── Generic fallback (excludes IDV / Sum Insured lines!) ──────────────
     clean_prem_src = "\n".join(
