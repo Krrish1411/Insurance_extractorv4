@@ -142,6 +142,9 @@ def test_comm_rules():
     assert compute_comm_pre("SME - Fire", "SME", "", "", "1020")[0] == "1020"
     assert compute_comm_pre("SME  - Wc", "SME", "", "", "8791")[0] == "8791"
     assert compute_comm_pre("Health - Family ", "Health", "", "", "18180")[0] == "18180"
+    # P10.2 Locked Marine Expiry Rule: strictly +1 year - 1 day (NEVER +3 months)
+    from extract_policy_v2 import get_expiry
+    assert get_expiry("Marine Cargo Specific Voyage Schedule\nNo expiry printed", "Bajaj Allianz General Insurance Co. Ltd", start_date="15/12/2026") == "14/12/2027"
     print("  ✓ All confirmed COMM PRE rules verified")
 
 
