@@ -2491,6 +2491,19 @@ def get_premiums(text, company, pages=None, col_text=""):
 
     # ── SBI General ───────────────────────────────────────────────────────
     if 'sbi' in comp_lower:
+        # New Dec-2026 SBI 4-Section layout: TP = (A)+(B)+(C), OD = (D), Net = (A)+(B)+(C)+(D)
+        if re.search(r'Total\s+Premium\s*\(A\)\s*\+\s*\(B\)\s*\+\s*\(C\)\s*\+\s*\(D\)', text, re.I):
+            m_sa = re.search(r'Total\s+Premium\s*\(A\)\s+([\d,]+\.?\d*)', text, re.I)
+            m_sb = re.search(r'Total\s+Premium\s*\(B\)\s+([\d,]+\.?\d*)', text, re.I)
+            m_sc = re.search(r'Total\s+Premium\s*\(C\)\s+([\d,]+\.?\d*)', text, re.I)
+            m_sd = re.search(r'Total\s+Premium\s*\(D\)\s+([\d,]+\.?\d*)', text, re.I)
+            m_snet4 = re.search(r'Total\s+Premium\s*\(A\)\s*\+\s*\(B\)\s*\+\s*\(C\)\s*\+\s*\(D\)\s+([\d,]+\.?\d*)', text, re.I)
+            m_sfin4 = re.search(r'Final\s+Premium\s+([\d,]+\.?\d*)', text, re.I)
+            tp4 = sum(safe_float(m.group(1)) for m in (m_sa, m_sb, m_sc) if m)
+            if tp4 > 0: r['tp'] = str(int(round(tp4)))
+            if m_sd: r['od'] = clean_amount(m_sd.group(1))
+            if m_snet4: r['net'] = clean_amount(m_snet4.group(1))
+            if m_sfin4: r['gross'] = clean_amount(m_sfin4.group(1))
         if pages:
             v_od = _last_amount_in_row(find_same_row_value_in_column(pages, r'Total\s+Own\s+Damage', 0, 340))
             if v_od: r['od'] = v_od
@@ -2518,6 +2531,8 @@ def get_premiums(text, company, pages=None, col_text=""):
                 m_sod = re.search(r'Total\s+Own\s+Damage.*?\(A\)\s+([\d,]+\.\d{2})', text, re.I | re.S)
             if not m_sod:
                 m_sod = re.search(r'Discount,\s*Loading\)\s*\(A\)\s+([\d,]+\.\d{2})', text, re.I)
+            if not m_sod:
+                m_sod = re.search(r'Total\s+Own\s+Damage\s*\n\s*Premium\s*\([^\n]{0,40}\s+([\d,]+\.\d{2})', text, re.I)
             if m_sod: r['od'] = clean_amount(m_sod.group(1))
         if not r['tp']:
             m_stp = re.search(r'TOTAL\s+TP\s+PREMIUM\s+([\d,]+\.\d{2})', text, re.I)
@@ -2537,6 +2552,8 @@ def get_premiums(text, company, pages=None, col_text=""):
         if not r['gross']:
             m_st = re.search(r'TOTAL\s+PREMIUM\s+([\d,]+\.\d{2})', text, re.I)
             if m_st: r['gross'] = clean_amount(m_st.group(1))
+        if r['od'] and r['net'] and not r['tp'] and safe_float(r['net']) > safe_float(r['od']):
+            r['tp'] = str(int(round(safe_float(r['net']) - safe_float(r['od']))))
 
     # ── Royal Sundaram ────────────────────────────────────────────────────
     if 'royal sundaram' in comp_lower:
@@ -2609,6 +2626,15 @@ def get_premiums(text, company, pages=None, col_text=""):
                 re.search(r'(?:TOTAL\s+POLICY\s+PREMIUM|Total\s+Payable|Final\s+Premium)[^\d\n]{0,30}([\d,]+\.\d{2})', norm_txt, re.I)
         if m_tot:
             r['gross'] = clean_amount(m_tot.group(1))
+        # Liberty 4-Section Motor: include Section III PA (C) in TP
+        m_lpa3 = re.search(r'TOTAL\s+PERSONAL\s+ACCIDENT\s*\(SECTION\s+III\)\s*PREMIUM\s*\(C\)\s*([\d,]+\.\d{2})', norm_txt, re.I)
+        if m_lpa3 and r['tp']:
+            r['tp'] = str(int(round(safe_float(r['tp']) + safe_float(m_lpa3.group(1)))))
+            if r['net'] and safe_float(r['net']) > safe_float(r['tp']):
+                r['od'] = str(int(round(safe_float(r['net']) - safe_float(r['tp']))))
+        if re.search(r'super\s+top|top\s*up|top\-up', norm_txt, re.I) and r['gross'] and r['net']:
+            if not _has_nonzero_gst(norm_txt) and abs((safe_float(r['net']) + 500.0) - safe_float(r['gross'])) <= 5.0:
+                r['net'] = r['gross']
 
     # ── Cholamandalam ─────────────────────────────────────────────────────
     if 'cholamandalam' in comp_lower:
@@ -2626,6 +2652,8 @@ def get_premiums(text, company, pages=None, col_text=""):
                 re.search(r'TOTAL\s*\(A\+B\+C\+E\)\s+([\d,]+\.?\d*)', text, re.I) or \
                 re.search(r'TOTAL\s+CONSIDERATION\s+([\d,]+\.?\d*)', text, re.I)
         if m_net: r['net'] = clean_amount(m_net.group(1))
+        if not r['od'] and r['net'] and r['tp'] and safe_float(r['net']) > safe_float(r['tp']):
+            r['od'] = str(int(round(safe_float(r['net']) - safe_float(r['tp']))))
         m_tot = re.search(r'TOTAL\s+AMOUNT\s+Rs\.?\s*([\d,]+\.?\d*)', text, re.I) or \
                 re.search(r'AMOUNT\s+COLLECTED\s+([\d,]+\.?\d*)', text, re.I)
         if m_tot: r['gross'] = clean_amount(m_tot.group(1))
@@ -2640,6 +2668,12 @@ def get_premiums(text, company, pages=None, col_text=""):
         if m_hnet: r['net'] = clean_amount(m_hnet.group(1))
         m_htot = re.search(r'\bTotal\s+Premium\s+([\d,]+\.?\d*)', text, re.I)
         if m_htot: r['gross'] = clean_amount(m_htot.group(1))
+        if not r['net']:
+            m_hnet2 = re.search(r'Net\s+Premium\s*(?:\([^)]+\))?\s*(?:Rs\.?|₹)?\s*([\d,]+\.?\d*)', text, re.I)
+            if m_hnet2: r['net'] = clean_amount(m_hnet2.group(1))
+        if not r['gross']:
+            m_htot2 = re.search(r'Total\s+Policy\s+Premium\s*(?:Rs\.?|₹)?\s*([\d,]+\.?\d*)', text, re.I)
+            if m_htot2: r['gross'] = clean_amount(m_htot2.group(1))
 
     # ── Shriram General ───────────────────────────────────────────────────
     if 'shri ram' in comp_lower or 'shriram' in comp_lower:
@@ -2651,6 +2685,34 @@ def get_premiums(text, company, pages=None, col_text=""):
         if m_snet: r['net'] = clean_amount(m_snet.group(1))
         m_stot = re.search(r'PREMIUM\s+AMOUNT\s+([\d,]+\.?\d*)', text, re.I)
         if m_stot: r['gross'] = clean_amount(m_stot.group(1))
+
+    # ── Magma General Insurance ───────────────────────────────────────────
+    if 'magma' in comp_lower:
+        m_mod = re.search(r'Total\s+Own\s+Damage\s+Of\s+Vehicle\s+Premium\s*\(E\)\s*([\d,]+\.\d{2})', text, re.I)
+        if m_mod: r['od'] = clean_amount(m_mod.group(1))
+        m_mtp = re.search(r'Total\s+Liability\s+D\s*\(A\+B\+C\)\s*([\d,]+\.\d{2})', text, re.I)
+        if m_mtp: r['tp'] = clean_amount(m_mtp.group(1))
+        m_mnet = re.search(r'Total\s+Package\s+Premium\s*\(D\+E\)\s*([\d,]+\.\d{2})', text, re.I)
+        if m_mnet: r['net'] = clean_amount(m_mnet.group(1))
+        m_mtot = re.search(r'^\s*TOTAL\s+([\d,]+\.\d{2})\s*$', text, re.M)
+        if m_mtot: r['gross'] = clean_amount(m_mtot.group(1))
+
+    # ── United India Insurance ────────────────────────────────────────────
+    if 'united india' in comp_lower:
+        m_unet = re.search(r'(?:Net\s+Premium|(?<!Total\s)Premium)\s*:\s*([\d,]+\.\d{2})', text, re.I)
+        if m_unet: r['net'] = clean_amount(m_unet.group(1))
+        m_utot = re.search(r'\bTotal\s*:\s*([\d,]+\.\d{2})', text, re.I)
+        if m_utot: r['gross'] = clean_amount(m_utot.group(1))
+
+    # ── Future Generali / Generali Central ────────────────────────────────
+    if 'future generali' in comp_lower:
+        m_fg_tot = re.search(r'sum\s+of\s+Rs\.?\s*([\d,]+\.\d{2})\s+towards\s+Premium', text, re.I)
+        if m_fg_tot: r['gross'] = clean_amount(m_fg_tot.group(1))
+        m_fg_net = re.search(r'Gross\s+Premium\s+([\d,]+\.\d{2})', text, re.I)
+        if m_fg_net: r['net'] = clean_amount(m_fg_net.group(1))
+        elif r['gross']:
+            # 18% GST standard on SME Dwelling
+            r['net'] = str(int(round(safe_float(r['gross']) / 1.18)))
 
     # ── Reliance / IndusInd General ───────────────────────────────────────
     if 'reliance' in comp_lower or 'indusind' in comp_lower:
@@ -2836,16 +2898,18 @@ def get_premiums(text, company, pages=None, col_text=""):
     # ── Tata AIG ──────────────────────────────────────────────────────────
     if 'tata' in comp_lower:
         t_clean = text.replace('\ufffe', '')
-        if re.search(r'Section[-\s]*I\s+Liability\s+to\s+Third\s+Parties', t_clean, re.I) and re.search(r'Total\s+Own\s+Damage\s+Premium\s*\(D\)', t_clean, re.I):
+        if re.search(r'Section[-\s]*I\s+Liability\s+to\s+Third[\s\-]*Parties', t_clean, re.I) or re.search(r'Total\s+PA\s+Cover\s+Premium\s*\(C\)', t_clean, re.I):
             m_a = re.search(r'Total\s+Liability\s+Premium\s*\(A\)\s*:?\s*[₹Rs\.]*\s*([\d,]+\.?\d*)', t_clean, re.I)
             m_b = re.search(r'Total\s+Legal\s+Liability\s+Premium\s*\(B\)\s*:?\s*[₹Rs\.]*\s*([\d,]+\.?\d*)', t_clean, re.I)
+            m_c = re.search(r'Total\s+PA\s+Cover\s+Premium\s*\(C\)\s*:?\s*[₹Rs\.]*\s*([\d,]+\.?\d*)', t_clean, re.I)
             m_d = re.search(r'Total\s+Own\s+Damage\s+Premium\s*\(D\)\s*:?\s*[₹Rs\.]*\s*([\d,]+\.?\d*)', t_clean, re.I)
             m_e = re.search(r'Total\s+Add[\s\-]*On\s+Premium\s*\(E\)\s*:?\s*[₹Rs\.]*\s*([\d,]+\.?\d*)', t_clean, re.I)
-            tp_sum = (safe_float(m_a.group(1)) if m_a else 0.0) + (safe_float(m_b.group(1)) if m_b else 0.0)
+            m_f = re.search(r'Total\s+Others\s+Premium\s*\(F\)\s*:?\s*[₹Rs\.]*\s*([\d,]+\.?\d*)', t_clean, re.I)
+            tp_sum = (safe_float(m_a.group(1)) if m_a else 0.0) + (safe_float(m_b.group(1)) if m_b else 0.0) + (safe_float(m_c.group(1)) if m_c else 0.0)
             if tp_sum > 0:
                 r['tp'] = str(int(round(tp_sum)))
             if m_d:
-                od_sum = safe_float(m_d.group(1)) + (safe_float(m_e.group(1)) if m_e else 0.0)
+                od_sum = safe_float(m_d.group(1)) + (safe_float(m_e.group(1)) if m_e else 0.0) + (safe_float(m_f.group(1)) if m_f else 0.0)
                 r['od'] = str(int(round(od_sum)))
         # Search BOTH column-split text and full horizontal text (Tata SA OD puts label on left and ₹ + amount on far right)
         for cand_src in (src_col.replace('\ufffe', ''), text.replace('\ufffe', '')):
@@ -2896,38 +2960,46 @@ def get_premiums(text, company, pages=None, col_text=""):
     # ── ICICI (Isolate Left Col OD vs Right Col Liability!) ───────────────
     if 'icici' in comp_lower or (not comp_lower and any(k in text.lower() for k in ('3005/', '3001/', '3003/', '4002/', '1021/', '4172/', '4193'))):
         if pages:
-            v_od = _last_amount_in_row(find_same_row_value_in_column(pages, r'Total\s+Own\s+Damage\s+Premium\s*\(?A\)?', 0, 310))
+            v_od = _last_amount_in_row(find_same_row_value_in_column(pages, r'Total\s+Own\s+Damage\s+Premium\s*\(?[AB]\)?', 0, 595))
             if v_od: r['od'] = r['od'] or v_od
-            v_tp = _last_amount_in_row(find_same_row_value_in_column(pages, r'Total\s+(?:Third\s+Party|Liability)\s+Premium\s*\(?B\)?', 300, 595))
+            v_tp = _last_amount_in_row(find_same_row_value_in_column(pages, r'Total\s+(?:Third\s+Party|Liability)\s+Premium\s*\(?[AB]\)?', 0, 595))
             if not v_tp:
                 v_tp = _last_amount_in_row(find_same_row_value_in_column(pages, r'Total\s+(?:Third\s+Party|Liability)\s+Premium\b', 0, 595))
-        if not r['net']:
-            m_inet = re.search(r'Total\s+Package\s+Premium\s*\(A\+B\)\s*:\s*([\d,]+\.?\d*)', text, re.I)
-            if m_inet: r['net'] = clean_amount(m_inet.group(1))
             if v_tp: r['tp'] = r['tp'] or v_tp
 
-        for isrc in (src_col, text):
+        for isrc in (text, src_col):
             if not r['od']:
-                m_od = re.search(r'Total\s+Own\s+Damage\s+Premium\s*\(?A\)?\s*[₹`]?\s*([\d,]+\.?\d*)', isrc, re.IGNORECASE)
+                m_od = re.search(r'Total\s+Own\s+Damage\s+Premium\s*\(?[AB]\)?\s*:?\s*[₹`]?\s*([\d,]+\.?\d*)', isrc, re.IGNORECASE)
                 if m_od: r['od'] = clean_amount(m_od.group(1))
             if not r['tp']:
-                m_tp = re.search(r'Total\s+(?:Third\s+Party|Liability)\s+Premium\s*\(?B\)?\s*[₹`]?\s*([\d,]+\.?\d*)', isrc, re.IGNORECASE)
+                m_tp = re.search(r'Total\s+(?:Third\s+Party|Liability)\s+Premium\s*\(?[AB]\)?\s*:?\s*[₹`]?\s*([\d,]+\.?\d*)', isrc, re.IGNORECASE)
                 if m_tp: r['tp'] = clean_amount(m_tp.group(1))
             if not r['net']:
                 m_net = re.search(r'Total\s+Package\s+Premium\s*\(?A\s*\+\s*B\)?\s*:?\s*(?:INR|₹|Rs\.?)?\s*([\d,]{2,}\.?\d*)', isrc, re.IGNORECASE)
                 if not m_net:
-                    m_net = re.search(r'(?:Total\s+value\s+of\s+services|Basic\s+Premium|Base\s+Premium|Premium\s+Value\s+without\s+Tax).*?\n?.*?(?:INR|₹|\(Rs\.\)|Rs\.?)?\s*([\d,]{3,}\.?\d*)', isrc, re.IGNORECASE)
+                    m_net = re.search(r'(?:Total\s+value\s+of\s+services|Net\s+Premium\s*\(`[)\s]*:|Basic\s+Premium|Base\s+Premium|Premium\s+Value\s+without\s+Tax)[^\d\n]{0,25}([\d,]{2,}\.?\d*)', isrc, re.IGNORECASE)
                 if m_net: r['net'] = clean_amount(m_net.group(1))
             if not r['gross']:
                 m_gross = re.search(r'Total\s+Premium\s+Payable[^\d\n]{0,20}([\d,]+\.?\d*)', isrc, re.IGNORECASE)
                 if not m_gross:
-                    m_gross = re.search(r'(?:Total\s+Premium\s+inclusive\s+Tax|\*Total\s+Premium|Total\s+Amount|Total\s+Premium)\s*(?:\(INR\)|\(₹\)|\(Rs\.\)|INR|₹|Rs\.?)?\s*([\d,]{3,}\.?\d*)', isrc, re.IGNORECASE)
+                    m_gross = re.search(r'(?:Total\s+Premium\s+inclusive\s+Tax|\*Total\s+Premium|Total\s+Amount|Total\s+Premium)\s*(?:\(INR\)|\(₹\)|\(Rs\.?\)|INR|₹|Rs\.?)?\s*:?\s*([\d,]{3,}\.?\d*)', isrc, re.IGNORECASE)
                 if m_gross: r['gross'] = clean_amount(m_gross.group(1))
+        # Guard ICICI PA (3012/) where GST (e.g. 54) is smaller than Net (e.g. 300)
+        if r['net'] and r['gross'] and safe_float(r['gross']) < safe_float(r['net']):
+            r['gross'] = str(int(round(safe_float(r['net']) + safe_float(r['gross']))))
         if r['tp'] and not r['od'] and not r['net']:
             r['net'] = r['tp']
 
     # ── Bajaj (Geometry + Column-split prevents date/PA bleed!) ───────────
     if 'bajaj' in comp_lower or 'bajaj' in text.lower():
+        if not r['od']:
+            m_bod_a = re.search(r'Total\s+OD\s+Premium\s*[-–]\s*A\s+([\d,]+\.?\d*)', text, re.IGNORECASE)
+            if m_bod_a:
+                r['od'] = clean_amount(m_bod_a.group(1))
+        if not r['tp']:
+            m_btp_b = re.search(r'Total\s+Act\s+Premium\s*[-–]\s*B\s+([\d,]+\.?\d*)', text, re.IGNORECASE)
+            if m_btp_b:
+                r['tp'] = clean_amount(m_btp_b.group(1))
         if pages:
             v_od = _last_amount_in_row(find_same_row_value_in_column(pages, r'Total\s+OD\s+Premium\s*[-–]?\s*A\b', 0, 340))
             if v_od: r['od'] = r['od'] or v_od
