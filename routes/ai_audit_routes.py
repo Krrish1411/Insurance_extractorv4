@@ -166,6 +166,47 @@ def api_ai_audit_build_progress(run_id):
         return jsonify({"ok": False, "error": str(exc)}), 500
 
 
+@ai_audit_bp.route("/api/ai-audit/run/<run_id>/preflight", methods=["GET"])
+def api_ai_audit_preflight(run_id):
+    try:
+        return jsonify({"ok": True, **audit_eng.get_preflight_alignment(run_id)})
+    except Exception as exc:
+        traceback.print_exc()
+        return jsonify({"ok": False, "error": str(exc)}), 500
+
+
+@ai_audit_bp.route("/api/ai-audit/run/<run_id>/preflight/overrides", methods=["POST"])
+def api_ai_audit_preflight_overrides(run_id):
+    try:
+        data = request.get_json(silent=True) or {}
+        res = audit_eng.save_preflight_overrides(run_id, data)
+        return jsonify({"ok": True, **res})
+    except Exception as exc:
+        traceback.print_exc()
+        return jsonify({"ok": False, "error": str(exc)}), 500
+
+
+@ai_audit_bp.route("/api/ai-audit/run/<run_id>/cloud-wave-prompt", methods=["POST"])
+def api_ai_audit_cloud_wave_prompt(run_id):
+    try:
+        data = request.get_json(silent=True) or {}
+        res = audit_eng.get_cloud_wave_prompt_text(
+            run_id=run_id,
+            drive_url=data.get("drive_url"),
+            total_waves=data.get("total_waves", 4),
+            wave_index=data.get("wave_index", 1),
+            repo_url=data.get("repo_url", ""),
+        )
+        if data.get("download"):
+            buf = io.BytesIO(res["prompt_text"].encode("utf-8"))
+            fname = f"CLOUD_WAVE_{res['wave_index']}_OF_{res['total_waves']}_{res['run_id']}.md"
+            return send_file(buf, mimetype="text/markdown; charset=utf-8", as_attachment=True, download_name=fname)
+        return jsonify({"ok": True, **res})
+    except Exception as exc:
+        traceback.print_exc()
+        return jsonify({"ok": False, "error": str(exc)}), 500
+
+
 @ai_audit_bp.route("/api/ai-audit/run/<run_id>/commander-prompt", methods=["GET"])
 def api_ai_audit_commander_prompt(run_id):
     try:

@@ -388,6 +388,7 @@ def _load_excel_rows_minimal(excel_path=None, return_skipped=False):
                 "row_num": row_idx,
                 "unique_id": uid,
                 "uid_int": int(uid),
+                "inward_date": _clean_date_val(raw[3]) if len(raw) > 3 else "",
                 "client_name": _s(7),
                 "ins_com": _s(8),
                 "insu_br": _s(9),
@@ -804,6 +805,199 @@ def _render_batch_prompt_md(run_id, batch_id, batch_json_path, result_json_path,
 """
 
 
+def _preflight_overrides_path(run_id):
+    return os.path.join(_run_dir(run_id), "pre_flight_overrides.json")
+
+
+def _cloud_pack_dir(run_id):
+    return os.path.abspath(os.path.join(_run_dir(run_id), "cloud_audit_pack"))
+
+
+def _is_zero_amount(val):
+    s = str(val if val is not None else "").strip().replace(",", "")
+    if not s:
+        return False
+    try:
+        return abs(float(s)) < 1e-6
+    except ValueError:
+        return False
+
+
+def get_preflight_alignment(run_id):
+    """Build 4-source permutation matrix (PDF x MIS Excel x PutUpRegister.xls x Gmail) with saved overrides."""
+    rid = sanitize_run_id(run_id)
+    cfg = _load_json(_config_path(rid), {})
+    local_pdf_dir = str(cfg.get("local_pdf_dir") or "").strip()
+
+    excel_rows = _load_excel_rows_minimal(resolve_run_excel_path(rid))
+    excel_by_uid = {r["unique_id"]: r for r in excel_rows if r.get("unique_id")}
+    portal_index = _load_json(_portal_index_path(rid), {})
+    portal_by_uid = {sanitize_uid(k): v for k, v in portal_index.items() if sanitize_uid(k)}
+    gmail_index = _load_json(GMAIL_UID_INDEX_PATH, {})
+    overrides = _load_json(_preflight_overrides_path(rid), {})
+    excluded_dates = [str(d).strip() for d in (overrides.get("excluded_dates") or []) if str(d).strip()]
+    excluded_date_set = set(excluded_dates)
+    uid_overrides = overrides.get("uid_overrides") or {}
+
+    all_uids = sorted(
+        set(excel_by_uid.keys()) | set(portal_by_uid.keys()),
+        key=lambda u: (0, int(u)) if str(u).isdigit() else (1, str(u)),
+    )
+    available_dates = sorted({str(r.get("inward_date") or "").strip() for r in excel_rows if str(r.get("inward_date") or "").strip()})
+
+    bucket_keys = [
+        "READY_4_OF_4",
+        "MISSING_GMAIL",
+        "MISSING_PORTAL",
+        "PORTAL_ONLY",
+        "MISSING_PDF",
+        "SPECIAL_CANCELLED",
+        "SPECIAL_ENDORSEMENT",
+    ]
+    bucket_counts = {k: 0 for k in bucket_keys}
+    included_count = 0
+    rows = []
+
+    for uid in all_uids:
+        ex = excel_by_uid.get(uid) or {}
+        pt = portal_by_uid.get(uid) or {}
+        gm = gmail_index.get(uid) or {}
+        ov = uid_overrides.get(uid) or {}
+
+        has_excel = uid in excel_by_uid
+        has_portal = uid in portal_by_uid
+        pdf_path = resolve_audit_pdf_path(rid, uid, local_pdf_dir=local_pdf_dir) or ""
+        has_pdf = bool(pdf_path)
+        pdf_filename = os.path.basename(pdf_path) if pdf_path else ""
+
+        manual_subj = str(ov.get("manual_gmail_subject") or "").strip()
+        skip_mail_check = bool(ov.get("skip_mail_check", False))
+        gmail_subject = str(gm.get("subject") or "").strip()
+        has_gmail = bool(gm) or bool(manual_subj)
+
+        inward_date = str(ex.get("inward_date") or "").strip()
+        sub_product = str(ex.get("sub_product") or pt.get("sub_product") or "").strip()
+        policy_no = str(ex.get("policy_no") or pt.get("policy_no") or "").strip()
+        portal_pol = str(pt.get("policy_no") or "").strip()
+
+        tot_raw = str(ex.get("total_pre") or "").strip()
+        net_raw = str(ex.get("net_amount") or "").strip()
+        tp_raw = str(ex.get("tp") or "").strip()
+        is_cancelled = (
+            has_excel
+            and _is_zero_amount(tot_raw)
+            and (not net_raw or _is_zero_amount(net_raw))
+            and (not tp_raw or _is_zero_amount(tp_raw))
+        )
+        is_endorsement = (
+            "endorsement" in sub_product.lower()
+            or policy_no.upper().endswith("E")
+            or portal_pol.upper().endswith("E")
+        )
+        is_date_excluded = bool(inward_date and inward_date in excluded_date_set)
+
+        if not has_excel and has_portal:
+            bucket = "PORTAL_ONLY"
+        elif not has_pdf:
+            bucket = "MISSING_PDF"
+        elif is_cancelled:
+            bucket = "SPECIAL_CANCELLED"
+        elif is_endorsement:
+            bucket = "SPECIAL_ENDORSEMENT"
+        elif not has_gmail and not skip_mail_check:
+            bucket = "MISSING_GMAIL"
+        elif not has_portal:
+            bucket = "MISSING_PORTAL"
+        else:
+            bucket = "READY_4_OF_4"
+
+        if "included" in ov and ov["included"] is not None:
+            included = bool(ov["included"])
+        else:
+            included = bucket in ("READY_4_OF_4", "MISSING_GMAIL", "MISSING_PORTAL") and not is_date_excluded
+
+        bucket_counts[bucket] += 1
+        if included:
+            included_count += 1
+
+        rows.append({
+            "uid": uid,
+            "bucket": bucket,
+            "included": included,
+            "inward_date": inward_date,
+            "client_name": str(ex.get("client_name") or pt.get("client_name") or "").strip(),
+            "ins_com": str(ex.get("ins_com") or pt.get("ins_com") or "").strip(),
+            "prod": str(ex.get("prod") or pt.get("prod") or "").strip(),
+            "sub_product": sub_product,
+            "policy_no": policy_no,
+            "has_pdf": has_pdf,
+            "pdf_filename": pdf_filename,
+            "has_excel": has_excel,
+            "has_portal": has_portal,
+            "has_gmail": has_gmail,
+            "gmail_subject": gmail_subject,
+            "manual_gmail_subject": manual_subj,
+            "skip_mail_check": skip_mail_check,
+            "is_cancelled": is_cancelled,
+            "is_endorsement": is_endorsement,
+            "is_date_excluded": is_date_excluded,
+        })
+
+    return {
+        "run_id": rid,
+        "bucket_counts": bucket_counts,
+        "total_union": len(rows),
+        "included_count": included_count,
+        "excluded_count": len(rows) - included_count,
+        "available_dates": available_dates,
+        "excluded_dates": excluded_dates,
+        "local_pdf_dir": local_pdf_dir,
+        "cloud_pack_dir": _cloud_pack_dir(rid),
+        "drive_url": str(cfg.get("drive_url") or "").strip(),
+        "total_waves": int(cfg.get("total_waves") or 4),
+        "repo_url": str(cfg.get("repo_url") or "https://github.com/Krrish1411/Insurance_extractorv4").strip(),
+        "rows": rows,
+    }
+
+
+def save_preflight_overrides(run_id, payload):
+    """Merge excluded_dates and uid_overrides (single or bulk) atomically into pre_flight_overrides.json."""
+    rid = sanitize_run_id(run_id)
+    data = dict(payload or {})
+    cur = _load_json(_preflight_overrides_path(rid), {})
+    excluded_dates = list(cur.get("excluded_dates") or [])
+    uid_overrides = dict(cur.get("uid_overrides") or {})
+
+    if "excluded_dates" in data and isinstance(data["excluded_dates"], list):
+        seen_d = set()
+        excluded_dates = []
+        for d in data["excluded_dates"]:
+            ds = str(d or "").strip()
+            if ds and ds not in seen_d:
+                seen_d.add(ds)
+                excluded_dates.append(ds)
+
+    incoming_ov = data.get("uid_overrides")
+    if isinstance(incoming_ov, dict):
+        for raw_uid, patch in incoming_ov.items():
+            uid = sanitize_uid(raw_uid)
+            if not uid or not isinstance(patch, dict):
+                continue
+            entry = dict(uid_overrides.get(uid) or {})
+            for key in ("included", "tag", "manual_gmail_subject", "skip_mail_check"):
+                if key in patch:
+                    entry[key] = patch[key]
+            uid_overrides[uid] = entry
+
+    merged = {
+        "excluded_dates": excluded_dates,
+        "uid_overrides": uid_overrides,
+        "updated_at": datetime.now().isoformat(),
+    }
+    _save_json_atomic(_preflight_overrides_path(rid), merged)
+    return get_preflight_alignment(rid)
+
+
 def build_ai_audit_batches(
     run_id,
     batch_size=DEFAULT_BATCH_SIZE,
@@ -811,7 +1005,7 @@ def build_ai_audit_batches(
     excel_path=None,
     progress_cb=None,
 ):
-    """Package 100% of selected UIDs into compact 12-policy batches with per-PDF fault isolation."""
+    """Package 100% of pre-flight included UIDs into compact batches + clean cloud_audit_pack/ folder."""
     from extract_policy_v2 import extract_all, extract_text
 
     rid = sanitize_run_id(run_id)
@@ -827,7 +1021,15 @@ def build_ai_audit_batches(
         skip_downloaded=False,
         batch_size=bsize,
     )
-    selected_rows = q["remaining_queue"]
+    alignment = get_preflight_alignment(rid)
+    align_by_uid = {r["uid"]: r for r in alignment.get("rows") or []}
+    selected_rows = [
+        row for row in q["remaining_queue"]
+        if align_by_uid.get(row["unique_id"], {}).get("included", True)
+        and align_by_uid.get(row["unique_id"], {}).get("has_excel", True)
+    ]
+    overrides_data = _load_json(_preflight_overrides_path(rid), {})
+    uid_overrides = overrides_data.get("uid_overrides") or {}
     gmail_index = _load_json(GMAIL_UID_INDEX_PATH, {})
     portal_index = _load_json(_portal_index_path(rid), {})
     bdir, rdir = _batches_dir(rid), _results_dir(rid)
@@ -913,11 +1115,21 @@ def build_ai_audit_batches(
                     last_error = f"UID {uid}: {extractor_error}"
 
             gmail_entry = gmail_index.get(uid)
-            gmail_obj = (
-                {"gmail_status": "FOUND", **gmail_entry}
-                if gmail_entry
-                else {"gmail_status": "NO_MAIL_UID", "subject": "", "link": ""}
-            )
+            ov_entry = uid_overrides.get(uid) or {}
+            manual_subj = str(ov_entry.get("manual_gmail_subject") or "").strip()
+            skip_mail = bool(ov_entry.get("skip_mail_check", False))
+            if manual_subj:
+                gmail_obj = {
+                    "gmail_status": "MANUAL_OVERRIDE",
+                    "subject": manual_subj,
+                    "link": gmail_entry.get("link", "") if gmail_entry else "",
+                }
+            elif skip_mail:
+                gmail_obj = {"gmail_status": "SKIPPED_BY_OPERATOR", "subject": "", "link": ""}
+            elif gmail_entry:
+                gmail_obj = {"gmail_status": "FOUND", **gmail_entry}
+            else:
+                gmail_obj = {"gmail_status": "NO_MAIL_UID", "subject": "", "link": ""}
             policy_item = {
                 "uid": uid,
                 "pdf_path": pdf_path,
@@ -975,10 +1187,55 @@ def build_ai_audit_batches(
                 last_error=last_error,
             )
 
+    # Materialize clean upload-ready cloud_audit_pack/ folder
+    pack_dir = _cloud_pack_dir(rid)
+    os.makedirs(pack_dir, exist_ok=True)
+    for fn in os.listdir(pack_dir):
+        if re.fullmatch(r"batch_\d+\.json", fn):
+            try:
+                os.unlink(os.path.join(pack_dir, fn))
+            except OSError:
+                pass
+    manifest_batches = []
+    for idx in range(1, total_batches + 1):
+        bid = f"batch_{idx:02d}"
+        src_bj = os.path.join(bdir, f"{bid}.json")
+        if os.path.isfile(src_bj):
+            dst_bj = os.path.join(pack_dir, f"{bid}.json")
+            shutil.copy2(src_bj, dst_bj)
+            b_data = _load_json(src_bj, {})
+            manifest_batches.append({
+                "batch_id": bid,
+                "count": int(b_data.get("policy_count") or len(b_data.get("policies") or [])),
+                "uids": [str(p.get("uid") or "") for p in (b_data.get("policies") or [])],
+            })
+    rules_src = os.path.join(BASE_DIR, "memory", "AUDIT_RULES.md")
+    if os.path.isfile(rules_src):
+        shutil.copy2(rules_src, os.path.join(pack_dir, "AUDIT_RULES.md"))
+    excluded_summary = [
+        {"uid": r["uid"], "bucket": r["bucket"], "inward_date": r["inward_date"], "client_name": r["client_name"]}
+        for r in (alignment.get("rows") or [])
+        if not r.get("included")
+    ]
+    manifest = {
+        "run_id": rid,
+        "generated_at": datetime.now().isoformat(),
+        "total_included": total_policies,
+        "total_batches": total_batches,
+        "batch_size": bsize,
+        "bucket_counts": alignment.get("bucket_counts") or {},
+        "excluded_dates": alignment.get("excluded_dates") or [],
+        "excluded_summary": excluded_summary,
+        "batches": manifest_batches,
+    }
+    _save_json_atomic(os.path.join(pack_dir, "clean_manifest.json"), manifest)
+
     save_run_config(rid, {
         "batch_size": bsize,
         "total_selected": total_policies,
         "batch_count": total_batches,
+        "cloud_pack_dir": pack_dir,
+        "cloud_pack_ready": True,
     })
 
     return {
@@ -990,7 +1247,109 @@ def build_ai_audit_batches(
         "skipped_reviewed": skipped_reviewed,
         "error_count": error_count,
         "last_error": last_error,
+        "cloud_pack_dir": pack_dir,
+        "cloud_pack_ready": True,
         "batches": built,
+    }
+
+
+def get_cloud_wave_prompt_text(run_id, drive_url="", total_waves=4, wave_index=1, repo_url=""):
+    """Generate a tailored Cloud Gemini Wave Prompt from cloud_audit_pack/clean_manifest.json."""
+    rid = sanitize_run_id(run_id)
+    cfg = _load_json(_config_path(rid), {})
+    eff_drive = str(drive_url if drive_url is not None else cfg.get("drive_url") or "").strip()
+    eff_repo = str(repo_url if repo_url else cfg.get("repo_url") or "https://github.com/Krrish1411/Insurance_extractorv4").strip()
+    try:
+        tw_in = int(total_waves or cfg.get("total_waves") or 4)
+    except (ValueError, TypeError):
+        tw_in = 4
+    try:
+        wi_in = int(wave_index or 1)
+    except (ValueError, TypeError):
+        wi_in = 1
+
+    manifest = _load_json(os.path.join(_cloud_pack_dir(rid), "clean_manifest.json"), {})
+    batches = manifest.get("batches") or []
+    if not batches:
+        st = get_run_status(rid)
+        for b in (st.get("batches") or []):
+            batches.append({"batch_id": b["batch_id"], "count": int(b.get("count") or 0), "uids": []})
+
+    total_batches = len(batches)
+    tw = max(1, min(max(1, total_batches), tw_in))
+    wi = max(1, min(tw, wi_in))
+
+    save_run_config(rid, {
+        "drive_url": eff_drive,
+        "total_waves": tw,
+        "repo_url": eff_repo,
+    })
+
+    if total_batches > 0:
+        base_q, rem = divmod(total_batches, tw)
+        start_idx = (wi - 1) * base_q + min(wi - 1, rem)
+        size_here = base_q + (1 if wi <= rem else 0)
+        assigned = batches[start_idx:start_idx + size_here]
+    else:
+        assigned = []
+
+    if assigned:
+        first_b = assigned[0]["batch_id"]
+        last_b = assigned[-1]["batch_id"]
+        batch_range = f"{first_b}.json" if first_b == last_b else f"{first_b}.json .. {last_b}.json"
+        batch_list_md = "\n".join(f"- `{b['batch_id']}.json` ({b.get('count', 0)} policies)" for b in assigned)
+        policy_count = sum(int(b.get("count") or 0) for b in assigned)
+    else:
+        batch_range = "(no batches built yet)"
+        batch_list_md = "- Run Step 3 (`Build Audit Batches`) first."
+        policy_count = 0
+
+    drive_line = eff_drive if eff_drive else "[Paste Drive Folder Link]"
+    next_wave_note = f"Wave {wi + 1}" if wi < tw else "Final Multi-Wave Consolidation"
+
+    prompt_text = f"""# Cloud Gemini Audit Prompt — Run `{rid}` | Wave {wi} of {tw} ({policy_count} Policies)
+
+- **Google Drive Folder (`cloud_audit_pack/`):** {drive_line}
+- **GitHub Repository:** {eff_repo}
+- **Assigned Range:** `{batch_range}` ({len(assigned)} batch file(s), **{policy_count} policies**)
+
+---
+
+## Core Protocol: PDF = Supreme Ground Truth ("PDF = God")
+1. **Read First:** Open `clean_manifest.json` and `AUDIT_RULES.md` inside the Drive folder before reviewing any policy.
+2. **Audit 100% of Assigned Batches (No Skipping):**
+{batch_list_md}
+3. **Verify Every Discrepancy Against the PDF:** Whenever ANY field differs between `extractor_out`, `excel_row`, `portal_row`, or `gmail`, **MUST verify directly against `pdf_layout_text` (and inspect the actual PDF in Drive if `needs_pdf_vision: true` or text is truncated/ambiguous)** — never blindly trust `extractor_out`.
+4. **Zero Silent Suppression:** Report every genuine discrepancy transparently. Do not invent tolerances to hide differences.
+
+---
+
+## 4-Way Blame Classification
+Classify every genuine discrepancy strictly against the PDF into one of:
+1. **`EXTRACTOR_BUG`** — PDF clearly shows value X (often matching Excel/Portal), but `extractor_out` differs.
+2. **`EXCEL_ERROR`** — PDF and Extractor match, but `excel_row` differs (include exact Excel row/column fix table).
+3. **`PORTAL_MISMATCH`** — PDF and Extractor match, but MineInsu `portal_row` differs (include MineInsu correction list).
+4. **`SPECIAL_OR_PDF_OMITS`** — Field is genuinely absent in the PDF, Endorsement, Cancelled, or Mail-only when `gmail.gmail_status == "SKIPPED_BY_OPERATOR"` (raise zero false mail errors on skipped rows).
+
+---
+
+## Wave-End Deliverables
+1. **Modern Light-First Interactive HTML Audit Report** organized two-way (`Main Product -> Sub-Product`) with:
+   - Summary KPI cards + filter pills (`ALL`, `EXTRACTOR_BUG`, `EXCEL_ERROR`, `PORTAL_MISMATCH`, `SPECIAL_OR_PDF_OMITS`).
+   - Show **Gmail Subject** ONLY on rows where Gmail context is actually relevant (Mail-derived fields or Mail conflicts).
+2. **Surgical Fix Prompt (`.md`)** — If `EXTRACTOR_BUG > 0`, generate a separate scoped surgical fix prompt before proceeding to **{next_wave_note}**.
+3. **Machine-Readable Result File** — Save **`wave_{wi}_results.json`** covering 100% of UIDs in Wave {wi} for final multi-wave merge.
+"""
+
+    return {
+        "run_id": rid,
+        "drive_url": eff_drive,
+        "repo_url": eff_repo,
+        "wave_index": wi,
+        "total_waves": tw,
+        "batch_range": batch_range,
+        "policy_count": policy_count,
+        "prompt_text": prompt_text,
     }
 
 
