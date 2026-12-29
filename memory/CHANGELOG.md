@@ -2,6 +2,12 @@
 
 *(Keep only the latest 10 entries; newest at top.)*
 
+## 2026-12-29 (34) — Wave 3 Surgical Fixes (`extract_policy_v2.py`, Pushed to `origin main`)
+- **Tata AIG (8 UIDs):** Added `Engine Number/Motor Number (For EV):` match fixing `13503`, `13531`, `13585`, `13603`, `13632`, `13640`, `13647`; moved `liability only` check above `'610' in low and 'standalone'` (`13596` → `Motor - SA TP - 2w`, `tp='714'`, `od=''`).
+- **Bajaj, Magma, ICICI & Liberty:** Added Bajaj Travel `USD 100000` SI (`13546`), `ATHER ENERGY` / `450 X` / `Electric` pre-return recovery (`13608`), Magma full slash `policy_no` before Go Digit regex (`13598`), ICICI Fortuner `2.8`/`1GD` → `Diesel` (`13619`), Liberty `13512` wrapped `K10BN8038947` + stripped `Bi Fuel kit (CNG/LPG)` header + Petrol trim fallback (`Petrol`).
+- **Shriram CV, USGI & Go Digit `13361`:** Added Shriram `BAJAJ AUTO` 3W PCV inline row (`13569`, `13655`) + optional hyphen on `GJ - 13 - AW 4SPCR11PSY648551 &` (`13574`), USGI 3-line wrapped `G4FLLV098131`/`MZBEU812TLN184808` (`13580`), and Go Digit `13361` 17th VIN digit `6` (`MBHCZCB3SMM924886`).
+- **Verification:** Kept honest PDF truth on `13498` (`--`) and `13574` (`2017`). Live `extract_all()` **83/83 checks (0 failures)** across Waves 1–3, `test_accuracy.py` (14/14), and `test_system.py` (12/12) passed.
+
 ## 2026-12-29 (33) — Wave 2 Surgical Fixes (`extract_policy_v2.py`, Pushed to `origin main`)
 - **Bajaj:** Rejected `CAST`/`DISC`/`DRUM`/`BRAKE` in `tbl_mot`/`tbl` + row recovery (`13312` → `HERO HONDA`); removed Bajaj `Motor - PA` `od = net` override (`13322` → `od=''`); moved 3-zero IDV row match near top of `get_idv()` (`13422` → `37818`, before Taxi Benefits Rs. 1500); added CV engine/chassis row match (`13443` → `4SPCR11FPY627266`).
 - **Go Digit, ICICI & Liberty:** Added watermark-tolerant Go Digit engine match (`13377`, `13378`) + wrapped chassis (`13361`); detected `OLA`/`CHETAK`/`ATHER`/`IQUBE` EVs as `Electric` + `Vehicle Registration Date` `mfg_year` for ICICI (`13413`, `13424`); checked Liberty `entitled for No Claim Bonus on Renewal ? o Yes þ No` (`13439` → `0`).
@@ -49,7 +55,3 @@
 - **Financial & COMM PRE (`extract_policy_v2.py`):** Added Tata AIG 6-part `Vehicle Inspection Charges` / `Total Others Premium (F)` to OD (`13503` → `3987`) and excluded positive Terrorism Premium from SME Fire/Dwelling `COMM PRE.` (`13147` `948`, `13372` `3138`, `13316` `1484`, `13719` `26573`).
 - **Vehicle Details (`extract_policy_v2.py`):** Preserved explicit `HERO HONDA` (`13337`) while bare `HERO` → `HERO MOTOCORP`, excluded doc title words + added 2–3 line wrapped Bajaj 2W `HONDA`/`ACTIVA` match (`13113`), added HDFC multiline `Cubic Capacity ... \n ... Seats` (`13126`), added Go Digit wrapped `Year of Regn./ ... 2018/--` (`13177`), and scanned after `&` for Shri Ram `SFC 407` (`13509`).
 - **Tests (`test_accuracy.py`):** Added `test_p10_7_precision_fixes()` (`[13/13]`) covering all 7 fixes (13/13 suites passed).
-
-## 2026-12-29 (24) — P10.6 Micro-Fix: Bajaj 2W-Only Guard (`13621`) & Tata AIG Floater Max Age (`13306`)
-- **Bajaj Non-EV Guard (`extract_policy_v2.py`):** Scoped the 50–500 CC Petrol guard to Bajaj 2W policies only (`two[\s\-]*wheeler|\b2w\b|scooter|motor[\s\-]*cycle`), so `13621` (BMW I7 400 kW) stays `Electric` while `13113` (`TWO-WHEELER`, Activa 109 CC) stays `Petrol`.
-- **Tata AIG Health Age (`extract_policy_v2.py`):** Changed Health Card and `Insured Persons Details` lookups from first match to `max()` across the section (up to `Nominee Details` / `Agent/Intermediary`), fixing `13306` Floater (`40` instead of Daughter `10`) while preserving `13651` (`26`).

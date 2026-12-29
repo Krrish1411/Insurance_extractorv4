@@ -775,6 +775,13 @@ def get_policy_no(text, company):
         if m:
             return m.group(1).strip()
 
+    # Magma General: full policy number with slash segments ("P0027200007/4101/103158") (13598)
+    # Must run BEFORE Go Digit single-segment regex so P0027200007 is not truncated at "/".
+    if 'magma' in comp_lower:
+        m_mg = re.search(r'Policy\s+(?:No\.?|Number)\s*[:\-]?\s*(P\d{6,14}/\d{3,6}/\d{4,10})\b', clean_text, re.IGNORECASE)
+        if m_mg:
+            return m_mg.group(1).strip()
+
     # Go Digit: "Policy Number: D286058001 / 11082026"
     m = re.search(r'Policy\s*(?:No|Number)\s*[:\-]?\s*([A-Z]\d{8,12})\s*(?:/|$)', clean_text, re.MULTILINE)
     if m:
@@ -1794,21 +1801,29 @@ def get_vehicle(text, company, pages=None):
     # ── Shriram General ───────────────────────────────────────────────────
     if 'shri ram' in comp_lower or 'shriram' in comp_lower:
         m_sr_cv_ml = re.search(
-            r'\b(TATA\s+MOTORS|SCOOTER\s+INDIA|MAHINDRA|ASHOK\s+LEYLAND|EICHER|PIAGGIO|BAJAJ|ATUL)\s*-\s*([^\n]*)\n([^\n]+)',
+            r'\b(TATA\s+MOTORS|SCOOTER\s+INDIA|MAHINDRA|ASHOK\s+LEYLAND|EICHER|PIAGGIO|BAJAJ(?:\s+AUTO)?|ATUL)\s*-\s*([^\n]*)\n([^\n]+)',
             text, re.IGNORECASE
         )
         if m_sr_cv_ml:
             sr_mk = m_sr_cv_ml.group(1).strip().upper()
+            if sr_mk == 'BAJAJ AUTO':
+                sr_mk = 'BAJAJ'
             sr_l1 = re.sub(r'\s+', ' ', m_sr_cv_ml.group(2)).strip().upper()
             sr_l2 = re.sub(r'\s+', ' ', m_sr_cv_ml.group(3)).strip().upper()
             if make == PENDING:
                 make = sr_mk
             if model == PENDING:
+                # Shriram 3W PCV inline row: "BAJAJ AUTO - BAJAJ AUTO RICKSHAW / 236 / 0 / 2019" (13569, 13655)
+                m_sr_3w = re.search(r'^((?:BAJAJ\s+|RE\s+)?AUTO\s+RICKSHAW)\s*/\s*(\d{2,4})\s*/\s*\d+\s*/\s*(199\d|20[0-2]\d)\b', sr_l1, re.IGNORECASE)
+                if m_sr_3w:
+                    model = re.sub(r'^BAJAJ\s+', '', m_sr_3w.group(1).strip().upper())
+                    if cc == PENDING: cc = m_sr_3w.group(2)
+                    if mfg == PENDING: mfg = m_sr_3w.group(3)
                 sr_l2_after_amp = sr_l2.split('&')[-1] if '&' in sr_l2 else sr_l2
                 m_l2_num = re.search(r'\b(\d{3,4})/\d{1,2}\b', sr_l2_after_amp) or re.search(r'\b(407|\d{3,4})(?=/|\s|$)', sr_l2_after_amp)
-                if sr_l1.startswith('SFC') and m_l2_num:
+                if model == PENDING and sr_l1.startswith('SFC') and m_l2_num:
                     model = f"SFC {m_l2_num.group(1)}"
-                elif not sr_l1 or re.match(r'^(?:DELIVERY\s+VAN|VAN|OPEN|CLOSED|BODY|PICK\s*UP)\b', sr_l1):
+                elif model == PENDING and (not sr_l1 or re.match(r'^(?:DELIVERY\s+VAN|VAN|OPEN|CLOSED|BODY|PICK\s*UP)\b', sr_l1)):
                     m_vik = re.search(r'\b(VIKRAM\s+\d+\s*[A-Z0-9/]+|[A-Z]{2,}\s+\d{2,4}(?:\s+[A-Z0-9/]{1,8})?)', sr_l2)
                     if m_vik and not re.search(r'\b(?:DIESEL|PETROL|CNG|POLICY|ENGINE|CHASSIS|DATE)\b', m_vik.group(1)):
                         model = m_vik.group(1).strip()
@@ -1945,9 +1960,14 @@ def get_vehicle(text, company, pages=None):
             raw_lf = m_lf.group(1).upper()
             fuel = 'CNG' if raw_lf in ('CNG', 'LPG') else raw_lf.capitalize()
 
-    # Bajaj EV: "ELECTRIC VEHICLE/ HYBRID SYSTEM" when external LPG/CNG kit is "No."
-    if 'bajaj' in comp_lower and fuel == BLANK:
-        if re.search(r'battery\s+electric\s+vehicle|electric\s+vehicle/\s*hybrid\s+system', text, re.IGNORECASE):
+    # Bajaj EV: "ELECTRIC VEHICLE/ HYBRID SYSTEM" or "Battery" fuel / ATHER ENERGY 450 X (13608)
+    if 'bajaj' in comp_lower:
+        if re.search(r'\bATHER\s+ENERGY\b|\bATHER\s+EN-\s', text, re.IGNORECASE):
+            if make == PENDING: make = 'ATHER ENERGY'
+            if model == PENDING and re.search(r'\b450\s*X\b', text, re.IGNORECASE):
+                model = '450 X'
+            fuel = 'Electric'
+        elif fuel == BLANK and re.search(r'battery\s+electric\s+vehicle|electric\s+vehicle/\s*hybrid\s+system|\bBattery\s+(?:199\d|20[0-2]\d)\b', text, re.IGNORECASE):
             fuel = 'Electric'
 
     # Fuel Type: "Fuel Type    PETROL" or "Fuel Type : Diesel"
@@ -2059,11 +2079,11 @@ def get_vehicle(text, company, pages=None):
             if m_ic_rd:
                 mfg = m_ic_rd.group(1)
 
-        # ICICI Fuel logic (including Bi-fuel Kit CNG & EV 2W like OLA ELECTRIC / CHETAK)
+        # ICICI Fuel logic (including Bi-fuel Kit CNG, Diesel 2.8/1GD Fortuner & EV 2W like OLA ELECTRIC / CHETAK)
         if fuel == BLANK or fuel == 'CNG':
             if re.search(r'\b(?:electric|ev|chetak|ola|ather|iqube)\b', f"{make} {model}", re.IGNORECASE):
                 fuel = 'Electric'
-            elif re.search(r'\b(?:diesel|tdci|crdi|tdi|ddi|ddis|cdi|hdi|jtd)\b', model, re.IGNORECASE) or ' d ' in model.lower() or model.endswith(' D'):
+            elif re.search(r'\b(?:diesel|tdci|crdi|tdi|ddi|ddis|cdi|hdi|jtd|2\.8)\b', model, re.IGNORECASE) or ' d ' in model.lower() or model.endswith(' D') or (re.search(r'\bfortuner\b', model, re.IGNORECASE) and re.search(r'\b1GD[A-Z0-9]{4,}\b', text)):
                 fuel = 'Diesel'
             elif 'cng' in model.lower() or re.search(r'bi[\-\s]*fuel\s+kit[^\n]{0,40}\bcng\b', text, re.IGNORECASE):
                 fuel = 'CNG'
@@ -2327,9 +2347,9 @@ def get_vehicle(text, company, pages=None):
             if fuel.upper() == 'CNG': fuel = 'CNG'
             if fuel.upper() == 'LPG': fuel = 'LPG'
     if fuel == BLANK:
-        # Strip boilerplate like "addition of CNG/PNG kit", "CNG/LPG Unit", "Electrical/Elec-", "Non-electrical" before generic scan
+        # Strip boilerplate like "addition of CNG/PNG kit", "CNG/LPG Unit", "Bi Fuel kit (CNG/LPG)", "Electrical/Elec-", "Non-electrical" before generic scan
         text_no_cng_note = re.sub(
-            r'addition\s+of\s+CNG/PNG\s+kit|CNG/PNG\s+kit|CNG\s*/\s*LPG\s+(?:Unit|Kit)|Electrical\s*/\s*Elec\-?|Non[\s\-]*electrical',
+            r'addition\s+of\s+CNG/PNG\s+kit|CNG/PNG\s+kit|bi[\s\-]*fuel\s+kit\s*\([^)]*\)|CNG\s*/\s*LPG\s+(?:Unit|Kit)|Electrical\s*/\s*Elec\-?|Non[\s\-]*electrical',
             '', text, flags=re.IGNORECASE,
         )
         # Avoid matching 'CNG' in addresses, 'petrol pump' in RSA boilerplate, or 'Electrical/Elec-' headers
@@ -2532,6 +2552,17 @@ def get_vehicle(text, company, pages=None):
         )
         if m_bj_wrap:
             model = (m_bj_wrap.group(1) + m_bj_wrap.group(2)).upper()
+
+    # Safety guard: Bajaj 2W ATHER ENERGY / 450 X wrap recovery before return (13608)
+    if 'bajaj' in comp_lower and re.search(r'\bATHER\s+ENERGY\b|\bATHER\s+EN-\s', text, re.IGNORECASE):
+        if make == PENDING: make = 'ATHER ENERGY'
+        if model == PENDING and re.search(r'\b450\s*X\b', text, re.IGNORECASE):
+            model = '450 X'
+        fuel = 'Electric'
+
+    # Liberty Petrol trim fallback when PDF omits fuel text (13512: MARUTI CELERIO ZXI)
+    if 'liberty' in comp_lower and fuel == BLANK and re.search(r'\b(?:ZXI|VXI|LXI|CELERIO)\b', model or '', re.IGNORECASE):
+        fuel = 'Petrol'
 
     return make, model, fuel, cc, mfg
 
@@ -2813,7 +2844,9 @@ def get_engine_chassis(text, company, pages=None):
         clean_lines = [l for l in text_clean.splitlines() if 'secure' not in l.lower() and 'under engine' not in l.lower() and 'add) engine' not in l.lower()]
         clean_text = '\n'.join(clean_lines)
 
-        m_e = re.search(r'Engine\s*No\.?\s*/\s*Motor\s*No\.?\s*\(\s*For\s+([A-Z0-9*]{5,25})\b', clean_text, re.IGNORECASE)
+        m_e = re.search(r'Engine\s*Number\s*/\s*Motor\s*Number\s*\(\s*For\s+EV\s*\)\s*:\s*([A-Z0-9*\-]{5,25})\b', clean_text, re.IGNORECASE)
+        if not m_e:
+            m_e = re.search(r'Engine\s*No\.?\s*/\s*Motor\s*No\.?\s*\(\s*For\s+([A-Z0-9*]{5,25})\b', clean_text, re.IGNORECASE)
         if not m_e:
             m_e = re.search(r'Engine\s*(?:Number|No\.?)\s*(?:/\s*Motor\s*No\.?)?\s*[:\-]?\s*([A-Z0-9*\-]{5,25})\b', clean_text, re.IGNORECASE)
         if not m_e:
@@ -2836,7 +2869,7 @@ def get_engine_chassis(text, company, pages=None):
     # Shriram CV: "GJ - 02 - YY - S8K8914787 &" / "GJ - 01 - TK - 24268 &" (13122, 13169)
     if ('shri ram' in comp_low or 'shriram' in comp_low) and engine == PENDING:
         m_sr_eng = re.search(
-            r'\b[A-Z]{2}\s*-\s*\d{2}\s*-\s*[A-Z]{1,3}\s*-\s*([A-Z0-9]{5,20})\s*&',
+            r'\b[A-Z]{2}\s*-\s*\d{2}\s*-\s*[A-Z]{1,3}\s*-?\s*([A-Z0-9]{5,20})\s*&',
             text, re.IGNORECASE
         )
         if m_sr_eng and _is_valid_engine_or_chassis(m_sr_eng.group(1)):
@@ -2886,18 +2919,44 @@ def get_engine_chassis(text, company, pages=None):
                 if chassis == PENDING and _is_valid_engine_or_chassis(m_bj_cv_ec.group(1)):
                     chassis = m_bj_cv_ec.group(1).strip().upper()
 
+    # Liberty 4W wrapped table row: "K10BN8038947 MA3ETDE1S00478018   998   5" (13512)
+    if 'liberty' in comp_low and engine == PENDING:
+        m_lb_ec = re.search(r'\b([A-Z][A-Z0-9]{7,18})\s+([A-HJ-NPR-Z0-9]{17})\s+\d{3,4}\s+\d', text)
+        if m_lb_ec and _is_valid_engine_or_chassis(m_lb_ec.group(1)):
+            engine = m_lb_ec.group(1).strip().upper()
+            if chassis == PENDING and _is_valid_engine_or_chassis(m_lb_ec.group(2)):
+                chassis = m_lb_ec.group(2).strip().upper()
+
     # Universal Sompo CV wrapped table: "122L63918438   30858   SIGNA 3523 TK   2022" (13433)
     if 'universal sompo' in comp_low and engine == PENDING:
         m_us_eng = re.search(r'REGISTRATION\s+ENGINE\s+CHASSIS[\s\S]{0,600}?\n[ \t]*([A-Z0-9]{8,18})\s+\d{4,6}\s+[A-Z]', text, re.IGNORECASE)
         if m_us_eng and _is_valid_engine_or_chassis(m_us_eng.group(1)):
             engine = m_us_eng.group(1).strip().upper()
 
-    # Go Digit: watermark-tolerant Engine No ("Engine No. R E20ARH60459", "Engine No. A AM1LSD013906") & wrapped Chassis ("MBHCZCB3SMM92488 20\nEngine No. ...")
+    # Universal Sompo 4W wrapped 3-line engine/chassis: "G4FLLV09813 MZBEU812TL ...\nGJ01WA0258 ...\n1   N184808" (13580)
+    if 'universal sompo' in comp_low and (engine == PENDING or chassis == PENDING):
+        m_us_4w = re.search(
+            r'\n[ \t]*([A-Z0-9]{9,14})\s+([A-Z0-9]{8,14})\s+[^\n]+\n[ \t]*[A-Z]{2}\d{2}[A-Z]{1,3}\d{4}[^\n]+\n[ \t]*([A-Z0-9]{1,4})\s+([A-Z0-9]{4,10})\b',
+            text
+        )
+        if m_us_4w:
+            _ue = (m_us_4w.group(1) + m_us_4w.group(3)).upper()
+            _uc = (m_us_4w.group(2) + m_us_4w.group(4)).upper()
+            if engine == PENDING and _is_valid_engine_or_chassis(_ue):
+                engine = _ue
+            if chassis == PENDING and _is_valid_engine_or_chassis(_uc):
+                chassis = _uc
+
+    # Go Digit: watermark-tolerant Engine No ("Engine No. R E20ARH60459", "Engine No. A AM1LSD013906") & wrapped Chassis ("MBHCZCB3SMM92488 20\nEngine No. ...\n6")
     if 'digit' in comp_low:
         if engine == PENDING:
             m_dg_eng_wm = re.search(r'Engine\s*No\.?\s+[A-Z]\s+([A-Z0-9]{7,25})\b', text)
             if m_dg_eng_wm and _is_valid_engine_or_chassis(m_dg_eng_wm.group(1)):
                 engine = m_dg_eng_wm.group(1).strip().upper()
+        if chassis == PENDING:
+            m_dg_ch_wrap17 = re.search(r'\b([A-HJ-NPR-Z0-9]{16})\s+\d{1,3}\s*\n\s*Engine\s*No\.[^\n]*\n\s*(\d)\s*(?:\n|$)', text)
+            if m_dg_ch_wrap17 and _is_valid_engine_or_chassis(m_dg_ch_wrap17.group(1) + m_dg_ch_wrap17.group(2)):
+                chassis = (m_dg_ch_wrap17.group(1) + m_dg_ch_wrap17.group(2)).upper()
         if chassis == PENDING:
             m_dg_ch_wrap = re.search(r'\b([A-HJ-NPR-Z0-9]{15,17})\s+\d{1,3}\s*\n\s*Engine\s*No\.', text)
             if m_dg_ch_wrap and _is_valid_engine_or_chassis(m_dg_ch_wrap.group(1)):
@@ -3413,6 +3472,14 @@ def get_sum_insured(text):
             cand_ts = clean_amount(m_ts_row.group(1))
             if cand_ts and 10000 <= int(cand_ts) <= 50000000:
                 return cand_ts
+
+    # Bajaj Travel: "Medical Expenses,Evacuation and   USD 100000" (13546)
+    if 'bajaj' in low and 'travel' in low:
+        m_bt_si = re.search(r'Medical\s+Expenses[^\n]{0,40}USD\s+([\d,]{4,10})\b', text or "", re.IGNORECASE)
+        if not m_bt_si:
+            m_bt_si = re.search(r'Travel\s+Student[^\n]{0,40}USD\s+([\d,]{4,10})\b', text or "", re.IGNORECASE)
+        if m_bt_si:
+            return clean_amount(m_bt_si.group(1))
 
     # Bajaj Hospital Cash Daily Allowance: "Per Day Benefit  No. of Days  Sum Insured  Premium" -> "2500  30  75000  800"
     if 'hospital cash' in low:
@@ -4726,14 +4793,14 @@ def get_sub_product(text, company, od, tp, model="", cc=""):
     )
 
     if 'tata' in comp_lower or 'tata aig' in comp_lower:
-        if 'standalone own damage two wheeler' in low or ('610' in low and 'standalone' in low):
-            return "Motor - 2w SA OD", "Motor"
-        if 'standalone own damage' in low or '620490' in low:
-            return "Motor - 4w SA OD", "Motor"
         if 'liability only' in low and ('two wheeler' in low or 'two-wheeler' in low or is_2w_model or re.search(r'\b610\d{7}\b', low)):
             return "Motor - SA TP - 2w", "Motor"
         if 'liability only' in low or '620494' in low:
             return "Motor - SA TP - 4w", "Motor"
+        if 'standalone own damage two wheeler' in low or ('610' in low and 'standalone' in low):
+            return "Motor - 2w SA OD", "Motor"
+        if 'standalone own damage' in low or '620490' in low:
+            return "Motor - 4w SA OD", "Motor"
         if 'two-wheeler package' in low or 'two wheeler package' in low or (is_2w_model and not 'private car' in low):
             return "Motor - 2w Package", "Motor"
         if 'private car package' in low or '6203' in low:
