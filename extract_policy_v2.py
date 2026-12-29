@@ -794,6 +794,20 @@ def get_policy_no(text, company):
 
 def get_start_date(text, company, pages=None):
     clean = _strip_prev_policy_lines(text)
+    clean = "\n".join(
+        ln for ln in clean.splitlines()
+        if not re.search(r'stamp\s+duty|\border\b|\breceipt\b|consolidated', ln, re.IGNORECASE)
+    )
+
+    # Liberty Health / Motor: "Period of Insurance   From 00:00 Hrs of (15/12/2026)" (parenthesized date)
+    if 'liberty' in (company or '').lower():
+        m_lib_st = re.search(
+            r'From\s+(?:\d{2}:\d{2}\s*Hrs\.?\s*of\s*)?\(?(\d{2}[/-]\d{2}[/-]\d{4})\)?',
+            clean, re.IGNORECASE
+        )
+        if m_lib_st:
+            d = fmt_date(m_lib_st.group(1))
+            if d: return d
 
     # Travel (Bajaj Travel): "Period of Insurance ... From: 29/11/2026 ... To: ..." or "Departure Date : 29-NOV-26"
     m_trv = re.search(r'Period\s+of\s+(?:Insurance|Travel)\s*:?\s*From\s*:?\s*(\d{2}/\d{2}/\d{4})', clean, re.IGNORECASE | re.DOTALL)
@@ -2901,6 +2915,28 @@ def get_idv(text, company):
             if idv_candidates:
                 return _prefer_total_idv(clean_amount(idv_candidates[-1][0]))
 
+    # Tata AIG: Explicit "Total IDV" / "Total Insured Declared Value" (reject Premium/GST/Payable lines)
+    if 'tata' in comp_lower:
+        _tata_idv_lines = "\n".join(
+            ln for ln in text.splitlines()
+            if not re.search(r'\b(?:premium|gst|payable|stamp\s+duty)\b', ln, re.IGNORECASE)
+        )
+        m_t_tidv = re.search(
+            r'Total\s+(?:IDV|Insured\s+Declared\s+Value)\b[^\d\n]{0,30}(?:Rs\.?|INR|₹)?\s*([\d,]{4,10}(?:\.\d{1,2})?)',
+            _tata_idv_lines, re.IGNORECASE
+        )
+        if m_t_tidv:
+            v = clean_amount(m_t_tidv.group(1))
+            if v and 1000 < int(v) < 50000000:
+                return v
+        # Tata AIG IDV table row (Vehicle + Bi-Fuel/CNG + Elec + Non-Elec -> rightmost Total column)
+        for _tln in _tata_idv_lines.splitlines():
+            if re.search(r'^\s*1\s+[\d,]+\.\d{2}\s+', _tln) or re.search(r'^\s*1\s+[\d,]{5,}\s+[\d,]+\s+[\d,]+', _tln):
+                _t_nums = [clean_amount(x) for x in re.findall(r'[\d,]{4,10}(?:\.\d{1,2})?', _tln)]
+                _t_valid = [x for x in _t_nums if x and 1000 < int(x) < 50000000]
+                if _t_valid:
+                    return _t_valid[-1]
+
     # Tata AIG CV: "6. Insured’s Declared Value: 576000"
     if 'tata' in comp_lower:
         m_t_cv = re.search(r"6\.\s*Insured['’]s\s+Declared\s+Value\s*:\s*([\d,]{4,10})", text, re.IGNORECASE)
@@ -3085,13 +3121,27 @@ def get_idv(text, company):
 def get_sum_insured(text):
     low = (text or "").lower()
 
-    # Oriental Individual Health FIRST (never match 6-digit Issue Office Code 141500!)
+    # Oriental Individual Health FIRST (exclude Issue Office / Office Code / BO Code / DO Code / Pin lines!)
     if 'oriental' in low:
-        m_or_si = re.search(r'(?:Plan\s+Sum\s+Insured\s*:\s*|Sum\s+Insured\s*\(INR\)[^\n]*\n[^\n]*?\b|Self\s+)([\d,]{5,10})\b', text, re.IGNORECASE)
+        _or_clean = "\n".join(
+            ln for ln in (text or "").splitlines()
+            if not re.search(r'issue\s+office|office\s+code|bo\s+code|do\s+code|\bpin\b', ln, re.IGNORECASE)
+        )
+        m_or_si = re.search(
+            r'(?:Plan\s+Sum\s+Insured\s*:\s*|PREMIUM\s+PLAN\s+|Sum\s+Insured\s*\(INR\)[^\n]*\n[^\n]*?\b|Self\s+)([\d,]{5,10})\b',
+            _or_clean, re.IGNORECASE
+        )
         if m_or_si:
             cand_or = clean_amount(m_or_si.group(1))
-            if cand_or and cand_or != '141500' and int(cand_or) >= 50000:
+            if cand_or and int(cand_or) >= 50000:
                 return cand_or
+
+    # Tata AIG Health (Medicare / Medicare Plus): full-text Sum Insured scan (13205)
+    if 'tata' in low and ('medicare' in low or 'health' in low):
+        for m_ts in re.finditer(r'Sum\s+Insured(?:\s*\(in\s*INR\))?\s*[:\-]?\s*(?:Rs\.?|INR|₹)?\s*([\d,]{5,10})\b', text or "", re.IGNORECASE):
+            cand_ts = clean_amount(m_ts.group(1))
+            if cand_ts and 10000 <= int(cand_ts) <= 50000000:
+                return cand_ts
 
     # Bajaj Hospital Cash Daily Allowance: "Per Day Benefit  No. of Days  Sum Insured  Premium" -> "2500  30  75000  800"
     if 'hospital cash' in low:
@@ -3773,7 +3823,7 @@ def get_premiums(text, company, pages=None, col_text=""):
 
         if pages:
             r['gross'] = _last_amount_in_row(find_same_row_value_in_column(pages, r'(?:Final|Gross)\s+Premium\b', 0, 595)) or r['gross']
-            m_dg_net_exact = re.search(r'(?:^|\n)\s*Net\s+Premium\s*\([`₹]\)\s*(?:[A-Za-z0-9]{1,3}\s+){0,2}([\d,]+\.\d{2})', text, re.IGNORECASE)
+            m_dg_net_exact = re.search(r'(?:^|\n)\s*Net\s+Premium\s*(?:\([`₹Rs\.\sINR]*\)|[:\-])?\s*(?:[A-Za-z0-9]{1,3}\s+){0,2}(?:INR|Rs\.?|₹|`)?\s*([\d,]+(?:\.\d{1,2})?)', text, re.IGNORECASE)
             if m_dg_net_exact:
                 r['net'] = clean_amount(m_dg_net_exact.group(1))
             if not r['net']:
@@ -3795,6 +3845,10 @@ def get_premiums(text, company, pages=None, col_text=""):
             if not od_m: od_m = re.search(r'Total\s+OD\s+Premium[^\d\n]{0,20}([\d,]+\.\d{2})', src_col, re.IGNORECASE)
             if not od_m: od_m = re.search(r'Total\s+OD\s+Premium[^\d\n]{0,20}([\d,]+\.\d{2})', text, re.IGNORECASE)
             if od_m: r['od'] = clean_amount(od_m.group(1))
+        if not r['net']:
+            m_dg_net_fb = re.search(r'\bNet\s+Premium\s*[:\-]?\s*(?:\([^\n\)]*\)\s*)?(?:INR|Rs\.?|₹|`)?\s*([\d,]+(?:\.\d{1,2})?)', text, re.IGNORECASE)
+            if m_dg_net_fb:
+                r['net'] = clean_amount(m_dg_net_fb.group(1))
         if not r['tp']:
             tp_m = re.search(r'Total\s+Act\s+Premium\s*\([^\)]*\)\s*(?:[A-Za-z]{1,3}\s+)?([\d,]+\.\d{2})', text, re.IGNORECASE)
             if not tp_m:
@@ -3886,14 +3940,14 @@ def get_premiums(text, company, pages=None, col_text=""):
             if not r['gross']:
                 m_gross = re.search(r'(?:Total\s+Policy\s+Premium|Premium\s+Amount\s*\(Including\s+GST\)|Total\s+Amount\s*\(Rounded\s+Off\)|Total\s+Gross\s+Premium|Total\s+Premium\s+Paid|Total\s+Payable\s+Premium|Total\s+Premium\s+Payable|Amount\s+Payable)\s*(?::|₹|Rs\.?|INR)?\s*([\d,]+\.?\d*)', cand_src, re.IGNORECASE)
                 if not m_gross:
-                    m_gross = re.search(r'(?:Gross\s+Premium|Total\s+Premium)\s*(?:\(₹\)|\(Rs\.?\)|Rs\.?|INR|:)?\s*([\d,]+\.?\d*)', cand_src, re.IGNORECASE)
+                    m_gross = re.search(r'(?:Gross|Total)\s+Premium(?:\s+Payable)?\s*(?:[:\-])?\s*(?:\(₹\)|\(Rs\.?\)|Rs\.?|INR|₹)?\s*([\d,]+(?:\.\d{1,2})?)', cand_src, re.IGNORECASE)
                 if m_gross:
                     r['gross'] = clean_amount(m_gross.group(1))
 
             if not r['net']:
                 m_net = re.search(r'(?:Net\s+Premium|Base\s+Premium|Basic\s+Premium)[^\n]*?(?:₹|Rs\.?|INR)\s*([\d,]+\.?\d*)', cand_src, re.IGNORECASE)
                 if not m_net:
-                    m_net = re.search(r'(?:Net\s+Premium|Base\s+Premium|Basic\s+Premium)\s*(?:\(₹\)|\(Rs\.?\)|:)?\s*([\d,]+\.?\d*)', cand_src, re.IGNORECASE)
+                    m_net = re.search(r'(?:Net\s+Premium|Base\s+Premium|Basic\s+Premium)\s*(?:[:\-])?\s*(?:\(₹\)|\(Rs\.?\)|Rs\.?|INR|₹)?\s*([\d,]+(?:\.\d{1,2})?)', cand_src, re.IGNORECASE)
                 if m_net:
                     r['net'] = clean_amount(m_net.group(1))
 
@@ -3921,9 +3975,9 @@ def get_premiums(text, company, pages=None, col_text=""):
                     add_c = float(m_c.group(1).replace(',', '')) if m_c else 0.0
                     oth_d = float(m_d.group(1).replace(',', '')) if m_d else 0.0
                     if (add_c + oth_d) > 0 and abs((od_i + round(add_c) + tp_i + round(oth_d)) - net_i) <= 5:
-                        new_tp = tp_i + round(oth_d)
-                        r['tp'] = str(new_tp)
-                        r['od'] = str(net_i - new_tp)
+                        # Keep Total Liability Premium (B) strictly in TP — do NOT add Total Others (D) into TP (13148)
+                        r['tp'] = str(tp_i)
+                        r['od'] = str(od_i + round(add_c))
                     else:
                         # 6-part Tata AIG format: ONLY Vehicle Inspection Charges belongs in OD (13503), never RSA in Others (F) (13717)
                         m_insp = re.search(
@@ -4798,8 +4852,19 @@ def _fix_intermediary(s):
 
 # ─── Age (health) & Office Remarks ──────────────────────────────────────────
 
-def get_age(text):
-    """Extract ages and return max age (for floater/family/group health policies)."""
+def get_age(text, start_date=None):
+    """Extract ages and return max age (preferring printed Age integers; exact completed years from DOB as fallback)."""
+    def _dob_completed_years(dob_str):
+        dob_dt = _parse_dmy_dt(fmt_date(dob_str))
+        if not dob_dt or not (1920 <= dob_dt.year <= 2026):
+            return None
+        ref_dt = _parse_dmy_dt(start_date) if start_date else None
+        if ref_dt:
+            a = ref_dt.year - dob_dt.year - ((ref_dt.month, ref_dt.day) < (dob_dt.month, dob_dt.day))
+        else:
+            a = 2026 - dob_dt.year
+        return a if 1 <= a <= 100 else None
+
     # 1) Explicit Tata AIG Health Card / Insured Persons Details table (13651 -> 26, 13306 floater -> max 40; avoids proposer DOB 49)
     _hc_ages = [int(m.group(1)) for m in re.finditer(r'Age\s*\(\s*in\s*Years\s*\)\s*:\s*(\d{1,3})\b', text, re.IGNORECASE) if 1 <= int(m.group(1)) <= 100]
     if _hc_ages:
@@ -4842,23 +4907,24 @@ def get_age(text):
                 a_i = int(m_ins_blk.group(1))
                 if 1 <= a_i <= 100:
                     return str(a_i)
-    ages = []
+    printed_ages = []
     for m in re.finditer(r'\b(?:Age|AGE)\s*[:\-\/]?\s*(\d{1,3})\b', age_txt):
         a = int(m.group(1))
         if 1 <= a <= 100:
-            ages.append(a)
+            printed_ages.append(a)
     for m in re.finditer(r'\b(\d{1,3})\s*(?:Yrs?|Years?|Y)\b', age_txt, re.IGNORECASE):
         a = int(m.group(1))
         if 1 <= a <= 100:
-            ages.append(a)
-    for m in re.finditer(r'\b\d{1,2}[\/\-]\d{1,2}[\/\-](\d{4})\b', age_txt):
-        y = int(m.group(1))
-        if 1920 <= y <= 2026:
-            calc_age = 2026 - y
-            if 1 <= calc_age <= 100:
-                ages.append(calc_age)
-    if ages:
-        return str(max(ages))
+            printed_ages.append(a)
+    if printed_ages:
+        return str(max(printed_ages))
+    dob_ages = []
+    for m in re.finditer(r'\b(\d{1,2}[\/\-]\d{1,2}[\/\-]\d{4})\b', age_txt):
+        calc_age = _dob_completed_years(m.group(1))
+        if calc_age:
+            dob_ages.append(calc_age)
+    if dob_ages:
+        return str(max(dob_ages))
     return BLANK
 
 _HEALTH_REL_PAT = (
@@ -5204,7 +5270,7 @@ def extract_all(pdf_path):
     # IDV / sum insured
     if prod in ('Health', 'SME'):
         sum_idv = get_sum_insured(text)
-        age = get_age(text) if prod == 'Health' else BLANK
+        age = get_age(text, start_date=start_date) if prod == 'Health' else BLANK
         health_members = extract_health_members(text, client_name=client, fallback_age=age) if prod == 'Health' else []
         if prod == 'Health' and (not age or age == PENDING) and health_members:
             nums = [int(m['age']) for m in health_members if str(m.get('age', '')).isdigit()]
