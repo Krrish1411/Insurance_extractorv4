@@ -90,11 +90,11 @@ class SessionManager:
             fields["comm_pre"] = comm
             fields["comm_rule"] = rule
 
-        # Sync portal_fuel (4W CNG -> Petrol in Excel, Petrol+CNG on portal)
+        # Sync portal_fuel (4W CNG stays 'CNG' in Excel, 'Petrol+CNG' on portal)
         sp_low = str(fields.get("sub_product") or "").lower()
         fuel_val = str(fields.get("fuel") or "").strip()
         if "4w" in sp_low and fuel_val.upper() == "CNG":
-            fields["fuel"] = "Petrol"
+            fields["fuel"] = "CNG"
             fields["portal_fuel"] = "Petrol+CNG"
         elif fuel_val:
             if not fields.get("portal_fuel") or fields.get("portal_fuel") == "Petrol+CNG":

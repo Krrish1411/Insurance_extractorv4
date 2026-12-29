@@ -5243,10 +5243,10 @@ def extract_all(pdf_path):
         if not ncb_clean or ncb_clean.lower() in ("no ncb", "nil", "na", "n/a", "none", "0", "0%"):
             ncb = "0"
 
-    # 4W CNG rule: no 4W car is pure CNG from PDF alone -> Excel gets 'Petrol', Portal gets 'Petrol+CNG'
+    # 4W CNG rule: keep 'CNG' for Excel (matches PDF & MIS), while Portal gets 'Petrol+CNG'
     portal_fuel = fuel
-    if '4w' in sub_prod.lower() and fuel == 'CNG':
-        fuel = 'Petrol'
+    if '4w' in sub_prod.lower() and str(fuel or '').strip().upper() == 'CNG':
+        fuel = 'CNG'
         portal_fuel = 'Petrol+CNG'
 
     if 'icici' in (company or '').lower() and (prod or '').lower() == 'health':

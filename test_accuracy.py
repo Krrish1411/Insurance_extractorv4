@@ -1363,6 +1363,48 @@ def test_p10_7_precision_fixes():
     print("  ✓ All 7 P10.7 precision extraction fixes verified!")
 
 
+def test_p10_8_cng_fuel_preservation():
+    print("[14/14] Testing P10.8 4W CNG fuel preservation (Excel CNG, Portal Petrol+CNG)...")
+    from extract_policy_v2 import extract_all
+    from session_manager import session_manager
+    from unittest.mock import patch
+
+    usgi_cng = (
+        "Universal Sompo General Insurance Company Limited\n"
+        "Private Car Package Policy\n"
+        "GJ27DH3648 G12BN884542 MARUTI 1197 2020 CNG MUV 5\n"
+        "Add: Bi-fuel/CNG/LPG Kit (IMT25) 60\n"
+        "OWN DAMAGE PREMIUM (A) 2113\n"
+        "TOTAL OWN DAMAGE PREMIUM 2113\n"
+    )
+    with patch("extract_policy_v2.extract_bbox_pages", return_value=[]), \
+         patch("extract_policy_v2.extract_text", return_value=usgi_cng):
+        res = extract_all("dummy_usgi_cng.pdf")
+    assert res["fuel"] == "CNG", f"Expected fuel='CNG', got {res['fuel']!r}"
+    assert res["portal_fuel"] == "Petrol+CNG", f"Expected portal_fuel='Petrol+CNG', got {res['portal_fuel']!r}"
+
+    rec = {
+        "policy_type": "Fresh",
+        "tpa_code": "",
+        "fields": {
+            "prod": "Motor",
+            "sub_product": "Motor - 4w Package",
+            "fuel": "CNG",
+            "portal_fuel": "",
+            "od": "2113",
+            "tp": "3416",
+            "net_amount": "5529",
+            "total_pre": "6524",
+            "ins_com": "Universal Sompo General Insurance Company Limited",
+        },
+        "mail_parsed": {},
+    }
+    session_manager._recompute_record(rec)
+    assert rec["fields"]["fuel"] == "CNG", f"Session sync overwrote fuel: {rec['fields']}"
+    assert rec["fields"]["portal_fuel"] == "Petrol+CNG", f"Session sync missed portal_fuel: {rec['fields']}"
+    print("  ✓ 4W CNG preserved for Excel with portal_fuel='Petrol+CNG'!")
+
+
 if __name__ == "__main__":
     print("=" * 60)
     print("  RUNNING BETA v4 PRO ACCURACY & WORKFLOW TEST SUITE")
@@ -1382,6 +1424,7 @@ if __name__ == "__main__":
     test_mail_fuel_override_single_copy_and_shutdown_cleanup()
     test_beta_v4_quote_vs_policy_zuno_and_benchmark()
     test_p10_7_precision_fixes()
+    test_p10_8_cng_fuel_preservation()
     if orig_mtime is not None:
         assert os.path.getmtime(real_excel) == orig_mtime, "Tests must NEVER modify real data/AUTO_INWARD_SHEET.xlsx!"
-    print("\nALL 13 ACCURACY TEST SUITES PASSED!")
+    print("\nALL 14 ACCURACY TEST SUITES PASSED!")
