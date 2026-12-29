@@ -2,6 +2,11 @@
 
 *(Keep only the latest 10 entries; newest at top.)*
 
+## 2026-12-29 (35) — Wave 3 Delta Fixes (`extract_policy_v2.py`, Pushed to `origin main`)
+- **Malformed Xref Fallback (`extract_text()`):** Added `result.stdout.strip()` guard and `pdfplumber` fallback so Shriram PDFs with broken xref/trailer tables (`13569`, `13653`, `13655`) extract full text instead of returning `scanned_manual_required=True`.
+- **Shriram `13653` & Go Digit `13361`:** Relaxed `m_sr_yr2` space separator to `[ \t]+` (`13653` → `2016`), and made `\d{1,3}` optional on `m_dg_ch_wrap17` (`13361` → 17-char `MBHCZCB3SMM924886`).
+- **Verification:** Live `extract_all()` passed **4/4 PDFs (0 failures)**, `test_accuracy.py` (14/14), and `test_system.py` (12/12).
+
 ## 2026-12-29 (34) — Wave 3 Surgical Fixes (`extract_policy_v2.py`, Pushed to `origin main`)
 - **Tata AIG (8 UIDs):** Added `Engine Number/Motor Number (For EV):` match fixing `13503`, `13531`, `13585`, `13603`, `13632`, `13640`, `13647`; moved `liability only` check above `'610' in low and 'standalone'` (`13596` → `Motor - SA TP - 2w`, `tp='714'`, `od=''`).
 - **Bajaj, Magma, ICICI & Liberty:** Added Bajaj Travel `USD 100000` SI (`13546`), `ATHER ENERGY` / `450 X` / `Electric` pre-return recovery (`13608`), Magma full slash `policy_no` before Go Digit regex (`13598`), ICICI Fortuner `2.8`/`1GD` → `Diesel` (`13619`), Liberty `13512` wrapped `K10BN8038947` + stripped `Bi Fuel kit (CNG/LPG)` header + Petrol trim fallback (`Petrol`).
@@ -50,8 +55,3 @@
 - **Tata AIG `Others (F)` Guard (`extract_policy_v2.py`):** Removed `Total Others Premium (F)` fallback so only `Vehicle Inspection Charges` is added to OD (`13503` stays `3987`, `13717` RSA ₹116 stays out of OD at `6848`).
 - **Hero Make Header Guard (`extract_policy_v2.py`):** Normalized `HERO HONDA` → `HERO MOTOCORP` when schedule header prints `Make / Model / Variant HERO` (`13489` → `HERO MOTOCORP`, `13337` stays `HERO HONDA`).
 - **Tests (`test_accuracy.py`):** Added both regression assertions inside `test_p10_7_precision_fixes()` (13/13 suites passed).
-
-## 2026-12-29 (25) — P10.7 Precision Fixes: 7 Verified PDF Fixes + Regression Suite `[13/13]`
-- **Financial & COMM PRE (`extract_policy_v2.py`):** Added Tata AIG 6-part `Vehicle Inspection Charges` / `Total Others Premium (F)` to OD (`13503` → `3987`) and excluded positive Terrorism Premium from SME Fire/Dwelling `COMM PRE.` (`13147` `948`, `13372` `3138`, `13316` `1484`, `13719` `26573`).
-- **Vehicle Details (`extract_policy_v2.py`):** Preserved explicit `HERO HONDA` (`13337`) while bare `HERO` → `HERO MOTOCORP`, excluded doc title words + added 2–3 line wrapped Bajaj 2W `HONDA`/`ACTIVA` match (`13113`), added HDFC multiline `Cubic Capacity ... \n ... Seats` (`13126`), added Go Digit wrapped `Year of Regn./ ... 2018/--` (`13177`), and scanned after `&` for Shri Ram `SFC 407` (`13509`).
-- **Tests (`test_accuracy.py`):** Added `test_p10_7_precision_fixes()` (`[13/13]`) covering all 7 fixes (13/13 suites passed).

@@ -149,24 +149,41 @@ def fmt_date(s):
     return BLANK
 
 def extract_text(pdf_path):
-    """Extract text using pdftotext -layout for column-preserving output."""
+    """Extract text using pdftotext -layout for column-preserving output, with pdfplumber fallback for malformed xref PDFs."""
     try:
         result = subprocess.run(
             ["pdftotext", "-layout", pdf_path, "-"],
             capture_output=True, text=True, timeout=30
         )
-        return result.stdout
-    except Exception as e:
-        # Fallback: try without -layout
-        try:
-            result = subprocess.run(
-                ["pdftotext", pdf_path, "-"],
-                capture_output=True, text=True, timeout=30
-            )
+        if result.stdout and result.stdout.strip():
             return result.stdout
-        except Exception as exc2:
-            log_error("extract_policy_v2.extract_text", exc2, detail=os.path.basename(str(pdf_path)))
-            return ""
+    except Exception:
+        pass
+    # Fallback 1: pdftotext without -layout
+    try:
+        result = subprocess.run(
+            ["pdftotext", pdf_path, "-"],
+            capture_output=True, text=True, timeout=30
+        )
+        if result.stdout and result.stdout.strip():
+            return result.stdout
+    except Exception as exc2:
+        log_error("extract_policy_v2.extract_text", exc2, detail=os.path.basename(str(pdf_path)))
+    # Fallback 2: pdfplumber (handles Shriram PDFs with malformed xref/trailer tables like #13569, #13653, #13655)
+    try:
+        import pdfplumber
+        pages_text = []
+        with pdfplumber.open(pdf_path) as pdf:
+            for pg in pdf.pages:
+                t = pg.extract_text(layout=True) or pg.extract_text() or ""
+                if t:
+                    pages_text.append(t)
+        combined = "\n".join(pages_text)
+        if combined.strip():
+            return combined
+    except Exception as exc3:
+        log_error("extract_policy_v2.extract_text.pdfplumber", exc3, detail=os.path.basename(str(pdf_path)))
+    return ""
 
 # ─── Company ──────────────────────────────────────────────────────────────────
 
@@ -1855,7 +1872,7 @@ def get_vehicle(text, company, pages=None):
             m_sr_yr2 = re.search(r'(?:YEAR\s+OF\s+MFG|MFG\.?\s*YEAR)[^\d\n]{0,20}(199\d|20[0-2]\d)\b', text, re.IGNORECASE)
             if not m_sr_yr2:
                 # Wrapped row under "DATE OF REGN." (e.g., "... SHAKTI PICKUP BS 6   2018")
-                m_sr_yr2 = re.search(r'\b\d{2}/\d{2}/(?:199\d|20[0-2]\d)[ \t]+\d+[ \t]*\+[ \t]*\d+[^\n]*\n[^\n]*?[ \t]{2,}(199\d|20[0-2]\d)[ \t]*(?:\n|$)', text)
+                m_sr_yr2 = re.search(r'\b\d{2}/\d{2}/(?:199\d|20[0-2]\d)[ \t]+\d+[ \t]*\+[ \t]*\d+[^\n]*\n[^\n]*?[ \t]+(199\d|20[0-2]\d)[ \t]*(?:\n|$)', text)
             if m_sr_yr2:
                 mfg = m_sr_yr2.group(1)
         m_sr = re.search(r'([A-Z]+)\s*-\s*([A-Z0-9\s\.]+?)\s+(?:SEDAN|HATCHBACK|SUV|MUV|MPV|VAN|JEEP)?\s*/\s*(PETROL|DIESEL|CNG|LPG|ELECTRIC)\s+(\d{2,5})\s*/\s*\d+\s*/\s*(20\d{2}|19[5-9]\d)', text, re.IGNORECASE)
@@ -2954,7 +2971,7 @@ def get_engine_chassis(text, company, pages=None):
             if m_dg_eng_wm and _is_valid_engine_or_chassis(m_dg_eng_wm.group(1)):
                 engine = m_dg_eng_wm.group(1).strip().upper()
         if chassis == PENDING:
-            m_dg_ch_wrap17 = re.search(r'\b([A-HJ-NPR-Z0-9]{16})\s+\d{1,3}\s*\n\s*Engine\s*No\.[^\n]*\n\s*(\d)\s*(?:\n|$)', text)
+            m_dg_ch_wrap17 = re.search(r'\b([A-HJ-NPR-Z0-9]{16})(?:[ \t]+\d{1,3})?[ \t]*\n[ \t]*Engine\s*No\.[^\n]*\n[ \t]*([A-HJ-NPR-Z0-9])[ \t]*(?:\n|$)', text)
             if m_dg_ch_wrap17 and _is_valid_engine_or_chassis(m_dg_ch_wrap17.group(1) + m_dg_ch_wrap17.group(2)):
                 chassis = (m_dg_ch_wrap17.group(1) + m_dg_ch_wrap17.group(2)).upper()
         if chassis == PENDING:
