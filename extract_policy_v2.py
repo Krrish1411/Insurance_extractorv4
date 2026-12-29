@@ -2385,10 +2385,11 @@ def get_vehicle(text, company, pages=None):
     # EV / Electric vehicle fuel override (e.g. TIAGO EV, WINDSOR EV, ZS EV, COMET EV)
     if model != PENDING and re.search(r'\b(?:EV|ELECTRIC|BATTERY)\b', model, re.IGNORECASE) and not re.search(r'\bACTIVA\b', model, re.IGNORECASE):
         fuel = 'ELECTRIC'
-    # Safety guard: Bajaj/2W with ICE displacement (50-500 CC) and no explicit EV token is Petrol (fixes 13113 blank/Electric from "Electrical/Elec-")
-    if (fuel == BLANK or str(fuel).strip().lower() == 'electric') and 'bajaj' in comp_lower and str(cc).isdigit() and 50 <= int(cc) <= 500:
-        _bj_chk = re.sub(r'CNG\s*/\s*(?:LPG|PNG)\s+(?:Unit|Kit)', '', f"{model} {text[:2500]}", flags=re.IGNORECASE)
-        if not re.search(r'\b(?:EV|BATTERY|KWH|CNG|LPG|DIESEL)\b|electric\s+vehicle', _bj_chk, re.IGNORECASE):
+    # Safety guard: Bajaj 2W ONLY with ICE displacement (50-500 CC) and no explicit EV/Electric token is Petrol (fixes 13113 without touching 4W EVs like 13621 BMW I7)
+    _is_bj_2w = bool(re.search(r'two[\s\-]*wheeler|\b2w\b|scooter|motor[\s\-]*cycle', text[:2500], re.IGNORECASE))
+    if (fuel == BLANK or str(fuel).strip().lower() == 'electric') and 'bajaj' in comp_lower and _is_bj_2w and str(cc).isdigit() and 50 <= int(cc) <= 500:
+        _bj_chk = re.sub(r'CNG\s*/\s*(?:LPG|PNG)\s+(?:Unit|Kit)|Electrical\s*/\s*Elec\-?|Non[\s\-]*electrical', '', f"{model} {text[:2500]}", flags=re.IGNORECASE)
+        if not re.search(r'\b(?:EV|BATTERY|KWH|CNG|LPG|DIESEL|CHETAK|OLA|ATHER|IQUBE)\b|electric\s+vehicle|Fuel\s*(?:Type|Used)\s*:?\s*Electric', _bj_chk, re.IGNORECASE):
             fuel = 'Petrol'
 
     return make, model, fuel, cc, mfg
@@ -4762,13 +4763,15 @@ def _fix_intermediary(s):
 
 def get_age(text):
     """Extract ages and return max age (for floater/family/group health policies)."""
-    # 1) Explicit Tata AIG Health Card / Insured Persons Details table (13651 -> 26, avoids proposer DOB 49)
-    m_hc_age = re.search(r'Age\s*\(\s*in\s*Years\s*\)\s*:\s*(\d{1,3})\b', text, re.IGNORECASE)
-    if m_hc_age and 1 <= int(m_hc_age.group(1)) <= 100:
-        return m_hc_age.group(1)
-    m_ins_row = re.search(r'Insured\s+Persons\s+Details[\s\S]{0,300}?\b\d{2}/\d{2}/(?:19|20)\d{2}\s+(\d{1,3})\s+(?:Self|Son|Daughter|Spouse|Father|Mother)\b', text, re.IGNORECASE)
-    if m_ins_row and 1 <= int(m_ins_row.group(1)) <= 100:
-        return m_ins_row.group(1)
+    # 1) Explicit Tata AIG Health Card / Insured Persons Details table (13651 -> 26, 13306 floater -> max 40; avoids proposer DOB 49)
+    _hc_ages = [int(m.group(1)) for m in re.finditer(r'Age\s*\(\s*in\s*Years\s*\)\s*:\s*(\d{1,3})\b', text, re.IGNORECASE) if 1 <= int(m.group(1)) <= 100]
+    if _hc_ages:
+        return str(max(_hc_ages))
+    m_ins_sec = re.search(r'Insured\s+Persons\s+Details([\s\S]{0,1500}?)(?:Nominee\s+Details|Agent/Intermediary|$)', text, re.IGNORECASE)
+    if m_ins_sec:
+        _ins_ages = [int(m.group(1)) for m in re.finditer(r'\b\d{2}/\d{2}/(?:19|20)\d{2}\s+(\d{1,3})\s+(?:Self|Son|Daughter|Spouse|Father|Mother|Husband|Wife)\b', m_ins_sec.group(1), re.IGNORECASE) if 1 <= int(m.group(1)) <= 100]
+        if _ins_ages:
+            return str(max(_ins_ages))
     # 2) ICICI Health member table with DD-Mon-YYYY DOB + Age (13551 -> eldest 44)
     ic_member_ages = [
         int(m.group(1))
