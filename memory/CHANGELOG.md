@@ -2,6 +2,11 @@
 
 *(Keep only the latest 10 entries; newest at top.)*
 
+## 2026-12-29 (30) — Wave 1 Delta Fixes (Phases 1–3, Pushed to `origin main`)
+- **Phase 1 (`2bd690d`, `extract_policy_v2.py`):** Tata AIG Health `13188` columnar intermediary & Net/Gross table, `13205` insured-member SI (`1000000`), Go Digit 2W SA TP `13221` invoice-row Net/TP (`1014`), Tata AIG 4W `13239` top-anchored IDV (`447120`), and Oriental Health `13220` client name (`PATEL PRADIP G.`).
+- **Phase 2 (`5b26c14`, `extract_policy_v2.py`, `core/portal_vehicle_map.py`):** Added `X{5,}` masked-token guard + `_is_valid_engine_or_chassis()` sweep across `get_engine_chassis()`, fixed Tata AIG `13194` `Engine No. /Motor No. (For 49821` regex, added Kotak labeled engine/chassis, lowered Go Digit chassis min length to `5` (`13103`), moved Bajaj 2W 2-line wrapped chassis/engine (`13184`) ahead of generic fallbacks + added `m_bj_wrap` `ACTIVA`, widened SBI CV `&` to same-line, and added `("TAFE", "MF10351035DI")` → `("MASSEY FERGUSON", "MF 1035 DL")` (`13234`).
+- **Verification:** `py_compile`, inline assertions (7/7), `test_accuracy.py` (14/14), and `test_system.py` (12/12) passed. Raw Wave 1 PDFs at `/home/comrade/Downloads/Entry/audit_vault/2026-12/` are outside the sandbox.
+
 ## 2026-12-29 (29) — Wave 1 Surgical Fixes (Phases 1–4, Pushed to `origin main`)
 - **Phase 1 (`9e887ab`, `extract_policy_v2.py`):** Tata AIG Health full-text `Net`/`Gross`/`Sum Insured`, Tata AIG 4W `Total IDV` & strict Section B TP, Go Digit 2W SA TP Net `1014`, Oriental Health Issue-Office-free `sum_idv` & printed/completed-year `age`, Liberty Health parenthesized `start_date` (Stamp Duty excluded).
 - **Phase 2 (`27e5018`, `extract_policy_v2.py`):** `_fix_intermediary()` newline/label stripping + Tata AIG Health & Chola CV 3-word intermediary; global no-space salutation strip + Bajaj single-line `Proposer Name`/`Dear`, Shriram wrapped surname, Tata AIG 2W `Hi MR.` (blocks `Unlock`), Oriental trailing initial.
@@ -46,8 +51,3 @@
 - **ICICI Sub-Product (`extract_policy_v2.py`):** Narrowed `accident suraksha` rule (so `13769` Elevate Family Floater is no longer hijacked), required Accidental Death / PTD / PPD on `4172/`/`Family Shield` for `Health - PA - Accedent Suraksha` (`13353`), and added `Elevate` (`\belevate(?:\b|_)`) Health Family/Individual match.
 - **USGI Models & VIN Stripping (`extract_policy_v2.py`):** Replaced VIN-prefix rejection with 9+ char alphanumeric VIN/engine/chassis token stripping in `m_us_md`, `_above`, and `_clean_mm` (fixes `13580` `SELTOS` incl. `G4FLLV09813`), added `Make / Model` slash regex, and added backwards wrapped-table lookback above the `GJ...` row (fixes `13330` `CARENS` and `13680` `EXTER`).
 - **Agency Names (`extract_policy_v2.py`):** Allowed 0–2 intermediate/blank lines for ICICI Health 2-line split (`13551`) and Go Digit SME Partner block (`13587`, `13751`, `13744`, horizontal `[ \t]+` only so `\nPartner Contact` cannot leak), and added ICICI `Agent / Broker / Intermediary Details` split-name match (`13353` → `JIGNESH KANTILAL PATEL`) with newline-safe fallback.
-
-## 2026-12-28 (20) — Phase 08 (Wave C Finale): SBI NCB, Liberty Expiry & Scanned Guard + Push #3
-- **SBI Current NCB (`extract_policy_v2.py`):** Checked Page-1 `NCB (%)` in `schedule_text` before Page-4 Previous Policy `No Claim Bonus %` in `get_ncb()`.
-- **Liberty Wrapped Expiry (`extract_policy_v2.py`):** Added parenthesized `Period of Insurance ... To ... (DD/MM/YYYY)` matcher for Liberty in `get_expiry()`.
-- **Scanned PDF Flag (`extract_policy_v2.py`):** Added `is_scanned_pdf=True` (`needs_ocr=True`, `ocr_warning="Scanned image-only PDF"`) to the scanned early-return dict and `is_scanned_pdf=(len((text or "").strip()) < 40)` to the normal return dict in `extract_all()`.
