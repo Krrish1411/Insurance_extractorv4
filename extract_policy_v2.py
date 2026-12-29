@@ -217,6 +217,17 @@ def is_pending(text):
 def get_name(text, company, pages=None):
     comp_low = (company or "").lower()
 
+    # Oriental Health / Motor FIRST (before generic pages block so pages-mode never turns "PATEL PRADIP G." into Pending!)
+    if 'oriental' in comp_low:
+        m_or = re.search(r'Insured\s+Name\s*:\s*([A-Za-z][A-Za-z \t\.]{2,55}?)(?=\s*\(GSTIN|\s{2,}|\n|$)', text, re.IGNORECASE)
+        if m_or:
+            raw_or = re.sub(r'^(?:MR|MRS|MS|MISS|SMT|SHRI|DR|M/S)\.?\s*', '', m_or.group(1).strip(), flags=re.IGNORECASE).strip(' ,')
+            if re.search(r'\s+[A-Z]\.$', raw_or):
+                return raw_or
+            cand = _fix_name(raw_or)
+            if cand != PENDING:
+                return cand
+
     # Column-aware geometry first for multi-column insurers (Go Digit, Zuno, Liberty)
     if pages:
         if 'digit' in comp_low:
@@ -328,17 +339,6 @@ def get_name(text, company, pages=None):
         if m_hh:
             cand = _fix_name(m_hh.group(1))
             if cand != PENDING and 'member id' not in cand.lower() and 'date of birth' not in cand.lower():
-                return cand
-
-    # Oriental Health / Motor: preserve trailing single-letter initial (e.g. "PATEL PRADIP G.")
-    if 'oriental' in comp_low:
-        m_or = re.search(r'Insured\s+Name\s*:\s*([A-Za-z][A-Za-z \t\.]{2,55}?)(?=\s*\(GSTIN|\s{2,}|\n|$)', text, re.IGNORECASE)
-        if m_or:
-            raw_or = re.sub(r'^(?:MR|MRS|MS|MISS|SMT|SHRI|DR|M/S)\.?\s*', '', m_or.group(1).strip(), flags=re.IGNORECASE).strip(' ,')
-            if re.search(r'\s+[A-Z]\.$', raw_or):
-                return raw_or
-            cand = _fix_name(raw_or)
-            if cand != PENDING:
                 return cand
 
     # United India SME: "Name Of Insured M/s. ..." or "Insured\nM/S METROBIT NETWORKS PVT LTD"
@@ -2904,6 +2904,40 @@ def get_idv(text, company):
                     best = total_col
         return str(int(round(best)))
 
+    # Tata AIG FIRST: Explicit "Total IDV" / "Insured Declared Value (IDV)" table (never return Total Premium 16677!)
+    if 'tata' in comp_lower:
+        _tata_idv_lines = "\n".join(
+            ln for ln in text.splitlines()
+            if not re.search(r'paymentLinkCustomer|\b(?:premium|gst|payable|stamp\s+duty|paid)\b', ln, re.IGNORECASE)
+        )
+        m_t_tidv = re.search(
+            r'Total\s+(?:IDV|Insured\s+Declared\s+Value)\b[^\d\n]{0,30}(?:Rs\.?|INR|₹)?\s*([\d,]{4,10}(?:\.\d{1,2})?)',
+            _tata_idv_lines, re.IGNORECASE
+        )
+        if m_t_tidv:
+            v = clean_amount(m_t_tidv.group(1))
+            if v and 1000 < int(v) < 50000000:
+                return v
+        # Anchor strictly after "Insured Declared Value (IDV)" (within next 15 lines)
+        m_t_sec = re.search(r'Insured\s+Declared\s+Value\s*\(IDV\)', text, re.IGNORECASE)
+        if m_t_sec:
+            _after_idv = text[m_t_sec.end():].splitlines()[:15]
+            for _tln in _after_idv:
+                if re.search(r'paymentLinkCustomer|\b(?:premium|gst|payable|stamp\s+duty|paid)\b', _tln, re.IGNORECASE):
+                    continue
+                if re.search(r'^\s*1\s+[\d,]{4,}(?:\.\d{1,2})?\s+', _tln):
+                    _t_nums = [clean_amount(x) for x in re.findall(r'[\d,]{4,10}(?:\.\d{1,2})?', _tln)]
+                    _t_valid = [x for x in _t_nums if x and 1000 < int(x) < 50000000]
+                    if _t_valid:
+                        return _t_valid[-1]
+        # Fallback IDV row on cleaned lines (Vehicle + Bi-Fuel/CNG + Elec + Non-Elec -> rightmost Total column)
+        for _tln in _tata_idv_lines.splitlines():
+            if re.search(r'^\s*1\s+[\d,]+\.\d{2}\s+', _tln) or re.search(r'^\s*1\s+[\d,]{5,}\s+[\d,]+\s+[\d,]+', _tln):
+                _t_nums = [clean_amount(x) for x in re.findall(r'[\d,]{4,10}(?:\.\d{1,2})?', _tln)]
+                _t_valid = [x for x in _t_nums if x and 1000 < int(x) < 50000000]
+                if _t_valid:
+                    return _t_valid[-1]
+
     # Royal Sundaram: "Total IDV (Rs.) : 3268801" (must run before generic/Tata/Bajaj row regexes)
     if 'royal sundaram' in comp_lower:
         m_rs_idv = re.search(r'Total\s+IDV\s*\(Rs\.?\)\s*:\s*([\d,]+)', text, re.IGNORECASE)
@@ -3237,10 +3271,18 @@ def get_sum_insured(text):
             if cand_or and int(cand_or) >= 50000:
                 return cand_or
 
-    # Tata AIG Health (Medicare / Medicare Plus): full-text Sum Insured scan (13205)
+    # Tata AIG Health (Medicare / Medicare Plus): full-text Sum Insured scan + member-row fallback (13205)
     if 'tata' in low and ('medicare' in low or 'health' in low):
         for m_ts in re.finditer(r'Sum\s+Insured(?:\s*\(in\s*INR\))?\s*[:\-]?\s*(?:Rs\.?|INR|₹)?\s*([\d,]{5,10})\b', text or "", re.IGNORECASE):
             cand_ts = clean_amount(m_ts.group(1))
+            if cand_ts and 10000 <= int(cand_ts) <= 50000000:
+                return cand_ts
+        m_ts_row = re.search(
+            r'\b\d{2}/\d{2}/\d{4}\s+\d{1,3}\s+(?:Self|Spouse|Son|Daughter|Father|Mother)\s+([\d,]{5,10})\b',
+            text or "", re.IGNORECASE
+        )
+        if m_ts_row:
+            cand_ts = clean_amount(m_ts_row.group(1))
             if cand_ts and 10000 <= int(cand_ts) <= 50000000:
                 return cand_ts
 
@@ -3874,6 +3916,10 @@ def get_premiums(text, company, pages=None, col_text=""):
                 return safe_float(m_x.group(1))
 
             net_v = _gd_amt(r'Net\s+Premium\s*\([^\n]*\)\s*(?:`|₹|Rs\.?|INR)?\s*([\d,]+\.?\d*)')
+            if net_v <= 0:
+                m_gd_inv = re.search(r'IA\d+\s+\S+\s+([\d,]+\.\d{2})\s+[\d\.]+\s+[\d\.]+\s+[\d\.]+\s+[\d\.]+\s+[\d\.]+\s+([\d,]+\.\d{2})', text, re.IGNORECASE)
+                if m_gd_inv:
+                    net_v = safe_float(m_gd_inv.group(1))
             gross_v = _gd_amt(r'FINAL\s+PREMIUM\s*(?:`|₹|Rs\.?|INR)?\s*([\d,]+\.?\d*)')
 
             # Section IV (Own Damage, already post-NCB — strip NCB discount line!) + IV(A) + IV(B)
@@ -3903,6 +3949,9 @@ def get_premiums(text, company, pages=None, col_text=""):
             # Reconcile exact TP / OD against Net Premium
             if net_v > 0 and od_tot > 0 and tp_sum > 0:
                 tp_final = max(0.0, net_v - od_tot)
+            elif net_v > 0 and od_tot == 0 and not re.search(r'OWN\s+DAMAGE\s+PREMIUM', text, re.I):
+                # Standalone TP (13221): include PA Owner-Driver (300) when Net Premium > Basic TP sum
+                tp_final = max(net_v, tp_sum)
             elif net_v > 0 and od_tot == 0 and tp_sum > 0:
                 tp_final = net_v
             elif net_v > 0 and od_tot > 0 and tp_sum == 0:
@@ -4036,6 +4085,21 @@ def get_premiums(text, company, pages=None, col_text=""):
             if m_d:
                 od_sum = safe_float(m_d.group(1)) + (safe_float(m_e.group(1)) if m_e else 0.0)
                 r['od'] = str(int(round(od_sum)))
+        # Tata AIG Health columnar table: "Loading (₹) Discounts (₹) Net Premium (₹) Tax, Duties And Cess Gross Premium (₹)\n0 13389.37 24648.63 - 24649" (13188)
+        m_ta_h_tbl = re.search(
+            r'Loading[^\n]*Net\s+Premium\s*\([^\)]*\)\s+Tax,\s*Duties\s+And\s+Cess\s+Gross\s+Premium\s*\([^\)]*\)[^\n]*\n(?:[ \t]*\n)?[ \t]*[\d,\.]+\s+[\d,\.]+\s+([\d,]+(?:\.\d{1,2})?)\s+(?:-|[\d,\.]+)\s+([\d,]+(?:\.\d{1,2})?)',
+            text, re.IGNORECASE
+        )
+        if not m_ta_h_tbl:
+            m_ta_h_tbl = re.search(
+                r'Net\s+Premium\s*\([^\)]*\)\s+Tax,\s*Duties\s+And\s+Cess\s+Gross\s+Premium\s*\([^\)]*\)[^\n]*\n(?:[ \t]*\n)?[^\n]*?([\d,]+\.\d{2})\s+(?:-|[\d,\.]+)\s+([\d,]+(?:\.\d{1,2})?)',
+                text, re.IGNORECASE
+            )
+        if m_ta_h_tbl:
+            if not r['net']:
+                r['net'] = clean_amount(m_ta_h_tbl.group(1))
+            if not r['gross']:
+                r['gross'] = clean_amount(m_ta_h_tbl.group(2))
         # Search BOTH column-split text and full horizontal text (Tata SA OD puts label on left and ₹ + amount on far right)
         for cand_src in (src_col.replace('\ufffe', ''), text.replace('\ufffe', '')):
             if not r['gross']:
@@ -4856,6 +4920,13 @@ def get_intermediary(text, company):
             cand = _guard_ag(m_hd_ag.group(1))
             if cand: return cand
     if 'tata' in comp_lower:
+        m_ta_tbl = re.search(
+            r'Intermediary\s+Name\s+Intermediary\s+Code[^\n]*\n[ \t]*([A-Z][A-Za-z\.]+(?:[ \t]+[A-Z][A-Za-z\.]+){1,5})(?=[ \t]{2,}[A-Z0-9]{6,}|\n|$)',
+            text, re.IGNORECASE
+        )
+        if m_ta_tbl:
+            cand = _guard_ag(m_ta_tbl.group(1))
+            if cand: return cand
         m_ta_ag = re.search(r'Agent/Broker\s+Name\s*[-–:]\s*([A-Za-z][A-Za-z \t\.]{2,50}?)(?:\s*[-–]\s*\d|$)', text, re.IGNORECASE | re.MULTILINE)
         if m_ta_ag:
             cand = _guard_ag(m_ta_ag.group(1))
