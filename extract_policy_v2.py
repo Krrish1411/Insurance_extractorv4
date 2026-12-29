@@ -5429,10 +5429,14 @@ def extract_all(pdf_path):
             ncb = "0"
 
     # 4W CNG rule: keep 'CNG' for Excel (matches PDF & MIS), while Portal gets 'Petrol+CNG'
+    # Hybrid rule: keep Excel fuel ('Hybrid'), while Portal gets 'Petrol/Hybrid' (13115)
     portal_fuel = fuel
-    if '4w' in sub_prod.lower() and str(fuel or '').strip().upper() == 'CNG':
+    _fuel_u = str(fuel or '').strip().upper()
+    if '4w' in sub_prod.lower() and _fuel_u == 'CNG':
         fuel = 'CNG'
         portal_fuel = 'Petrol+CNG'
+    elif _fuel_u in ('HYBRID', 'PETROL HYBRID', 'STRONG HYBRID'):
+        portal_fuel = 'Petrol/Hybrid'
 
     if 'icici' in (company or '').lower() and (prod or '').lower() == 'health':
         if prems.get('gross') and prems.get('net') and prems['gross'] != prems['net']:

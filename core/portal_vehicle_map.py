@@ -144,6 +144,32 @@ def _best_model_in_list(raw_model, portal_models):
     return best_score, best_mod
 
 
+_PORTAL_MODEL_ALIASES = {
+    ("HYUNDAI", "GRANDI10"): ("HYUNDAI", "I 10"),
+    ("HONDA", "AMAZE"): ("HONDA", "HONDA AMAZE"),
+    ("HONDA", "CITY"): ("HONDA", "HONDA CITY"),
+    ("ROYALENFIELD", "CLASSIC350"): ("ROYAL ENFIELD", "CLASSIC 350cc"),
+    ("TOYOTA", "CRYSTA"): ("TOYOTA", "INNOVA CRYSTA"),
+    ("MARUTI", "VITARABREZZA"): ("MARUTI", "GRAND VITARA"),
+    ("BMW", "X1SDRIVE20D"): ("BMW", "New X1 sDrive 2.0d"),
+    ("AUDI", "A4"): ("AUDI", "A4 2.0 TDI"),
+    ("MASSEYFERGUSON", "MF10351035DI"): ("MASSEY FERGUSON", "MF 1035 DL"),
+    ("ROYALENFIELD", "BULLET350"): ("ROYAL ENFIELD", "BULLET STD UCE"),
+    ("HERO", "SPLENDOR"): ("HERO MOTO CORP", "SPLENDOR"),
+}
+
+
+def _lookup_portal_alias(raw_make, raw_model):
+    mk_n = _norm(raw_make)
+    md_n = _norm(raw_model)
+    if not md_n:
+        return None
+    for (a_mk, a_md), (p_mk, p_mod) in _PORTAL_MODEL_ALIASES.items():
+        if (a_mk in mk_n or mk_n in a_mk) and (md_n == a_md or md_n.startswith(a_md)):
+            return p_mk, p_mod
+    return None
+
+
 def resolve_portal_vehicle(raw_make, raw_model):
     """
     Resolve (trimmed_excel_model, portal_make, portal_model).
@@ -152,11 +178,19 @@ def resolve_portal_vehicle(raw_make, raw_model):
     """
     mk = str(raw_make or "").strip()
     md = str(raw_model or "").strip()
-    if not md or md.lower() in ("pending", "blank", "na", "n/a") or not _PORTAL_MAKES:
+    if not md or md.lower() in ("pending", "blank", "na", "n/a"):
+        return md, "", ""
+
+    alias_hit = _lookup_portal_alias(mk, md)
+    if not _PORTAL_MAKES:
+        if alias_hit:
+            return md, alias_hit[0], alias_hit[1]
         return md, "", ""
 
     cands = _candidate_makes(mk)
     if not cands:
+        if alias_hit:
+            return md, alias_hit[0], alias_hit[1]
         return md, "", ""
 
     best_overall = (0, "", "")
@@ -171,8 +205,12 @@ def resolve_portal_vehicle(raw_make, raw_model):
 
     sc, p_mk, p_mod = best_overall
     if not p_mk:
+        if alias_hit:
+            return md, alias_hit[0], alias_hit[1]
         # Even if model didn't match, still return canonical portal Make if unambiguous (e.g. TATA -> TATA MOTORS)
         return md, cands[0], ""
+    if not p_mod and alias_hit:
+        return md, alias_hit[0], alias_hit[1]
 
     # Trim Excel model ONLY when raw model starts with the portal base model (score >= 500)
     trimmed_md = p_mod if sc >= 500 else md
