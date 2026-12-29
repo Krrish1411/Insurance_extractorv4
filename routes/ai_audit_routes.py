@@ -314,13 +314,36 @@ def api_ai_audit_ingest():
         return jsonify({"ok": False, "error": str(exc)}), 500
 
 
+@ai_audit_bp.route("/api/ai-audit/run/<run_id>/pdf-folder", methods=["POST"])
+def api_ai_audit_pdf_folder(run_id):
+    try:
+        data = request.get_json(silent=True) or {}
+        res = audit_eng.save_local_pdf_dir(run_id, data.get("local_pdf_dir", ""))
+        return jsonify(res)
+    except ValueError as exc:
+        return jsonify({"ok": False, "error": str(exc)}), 400
+    except Exception as exc:
+        traceback.print_exc()
+        return jsonify({"ok": False, "error": str(exc)}), 500
+
+
 @ai_audit_bp.route("/api/ai-audit/pdf/<run_id>/<uid>", methods=["GET"])
 def api_ai_audit_pdf(run_id, uid):
     try:
         pdf_path = audit_eng.resolve_audit_pdf_path(run_id, uid)
         if not pdf_path or not os.path.isfile(pdf_path):
             return jsonify({"ok": False, "error": "Audit PDF not found"}), 404
-        if not is_safe_ingest_path(pdf_path, [audit_eng.DEFAULT_AUDIT_VAULT_DIR, DEFAULT_BENCHMARK_DIR]):
+        allowed_roots = [audit_eng.DEFAULT_AUDIT_VAULT_DIR, DEFAULT_BENCHMARK_DIR]
+        cfg = audit_eng._load_json(audit_eng._config_path(audit_eng.sanitize_run_id(run_id)), {})
+        local_dir = str(cfg.get("local_pdf_dir") or "").strip()
+        if local_dir:
+            try:
+                validated = audit_eng._validate_local_pdf_dir(local_dir)
+                if validated:
+                    allowed_roots.append(validated)
+            except ValueError:
+                pass
+        if not is_safe_ingest_path(pdf_path, allowed_roots):
             return jsonify({"ok": False, "error": "Access denied"}), 403
         return send_file(pdf_path, mimetype="application/pdf", as_attachment=False)
     except Exception as exc:

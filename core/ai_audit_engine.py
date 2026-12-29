@@ -198,15 +198,115 @@ def _first_pdf_in_dir(folder):
     return os.path.abspath(pdfs[0]) if pdfs else None
 
 
-def resolve_audit_pdf_path(run_id, uid):
-    """Look up PDF inside audit_vault/<run_id>/<uid>/ first, then legacy benchmark cache."""
+_LOCAL_PDF_INDEX_CACHE = {}
+
+
+def _validate_local_pdf_dir(folder_path):
+    """Validate that folder_path is an existing directory inside the user's home (~)."""
+    raw = str(folder_path or "").strip()
+    if not raw:
+        return ""
+    expanded = os.path.abspath(os.path.expanduser(raw))
+    home_dir = os.path.abspath(os.path.expanduser("~"))
+    if not (expanded == home_dir or expanded.startswith(home_dir + os.sep)):
+        raise ValueError("Local PDF folder must be inside your home directory (~)")
+    if not os.path.isdir(expanded):
+        raise ValueError(f"Local PDF folder does not exist: {expanded}")
+    return expanded
+
+
+def _build_local_pdf_index(folder_path):
+    """Recursively index PDFs in folder_path by UID folder name or standalone UID token in filename."""
+    clean_dir = _validate_local_pdf_dir(folder_path)
+    if not clean_dir:
+        return {}
+    try:
+        dir_mtime = os.path.getmtime(clean_dir)
+    except OSError:
+        return {}
+    real_dir = os.path.realpath(clean_dir)
+    cache_key = (real_dir, dir_mtime)
+    cached = _LOCAL_PDF_INDEX_CACHE.get(cache_key)
+    if cached is not None:
+        return cached
+
+    exact_dir_hits = {}
+    token_hits = {}  # uid -> list of (priority, abs_path)
+    for root, _dirs, files in os.walk(real_dir):
+        pdfs = sorted(f for f in files if f.lower().endswith(".pdf"))
+        if not pdfs:
+            continue
+        folder_name = sanitize_uid(os.path.basename(root))
+        if folder_name and folder_name not in exact_dir_hits:
+            exact_dir_hits[folder_name] = os.path.abspath(os.path.join(root, pdfs[0]))
+        for fname in pdfs:
+            abs_p = os.path.abspath(os.path.join(root, fname))
+            low_f = fname.lower()
+            for tok in re.findall(r"(?<!\d)(\d{4,6})(?!\d)", fname):
+                uid_tok = sanitize_uid(tok)
+                if not uid_tok:
+                    continue
+                if low_f.startswith(uid_tok):
+                    prio = 0
+                elif f"_{uid_tok}_" in low_f or low_f.startswith(f"p1_{uid_tok}") or low_f.startswith(f"p2_{uid_tok}"):
+                    prio = 1
+                else:
+                    prio = 2
+                token_hits.setdefault(uid_tok, []).append((prio, abs_p))
+
+    index = dict(exact_dir_hits)
+    for uid_tok, cands in token_hits.items():
+        if uid_tok not in index:
+            cands.sort(key=lambda x: (x[0], x[1]))
+            index[uid_tok] = cands[0][1]
+
+    if len(_LOCAL_PDF_INDEX_CACHE) > 8:
+        _LOCAL_PDF_INDEX_CACHE.clear()
+    _LOCAL_PDF_INDEX_CACHE[cache_key] = index
+    return index
+
+
+def resolve_audit_pdf_path(run_id, uid, local_pdf_dir=None):
+    """Look up PDF inside configured local_pdf_dir first, then audit_vault/<run_id>/<uid>/, then legacy benchmark cache."""
     rid, clean_uid = sanitize_run_id(run_id), sanitize_uid(uid)
     if not clean_uid:
         return None
+    eff_dir = local_pdf_dir if local_pdf_dir is not None else _load_json(_config_path(rid), {}).get("local_pdf_dir", "")
+    if eff_dir:
+        try:
+            idx = _build_local_pdf_index(eff_dir)
+            hit = idx.get(clean_uid)
+            if hit and os.path.isfile(hit):
+                return hit
+        except ValueError:
+            pass
     return (
         _first_pdf_in_dir(os.path.join(DEFAULT_AUDIT_VAULT_DIR, rid, clean_uid))
         or _first_pdf_in_dir(os.path.join(DEFAULT_BENCHMARK_DIR, clean_uid))
     )
+
+
+def save_local_pdf_dir(run_id, folder_path):
+    """Validate and save local_pdf_dir for a run, rebuild index, and count matched PDFs."""
+    rid = sanitize_run_id(run_id)
+    clean_dir = _validate_local_pdf_dir(folder_path)
+    _LOCAL_PDF_INDEX_CACHE.clear()
+    save_run_config(rid, {"local_pdf_dir": clean_dir})
+    idx = _build_local_pdf_index(clean_dir) if clean_dir else {}
+    excel_rows = _load_excel_rows_minimal(resolve_run_excel_path(rid))
+    matched_count = 0
+    for row in excel_rows:
+        uid = sanitize_uid(row.get("unique_id"))
+        if uid and resolve_audit_pdf_path(rid, uid, local_pdf_dir=clean_dir):
+            matched_count += 1
+    return {
+        "ok": True,
+        "run_id": rid,
+        "local_pdf_dir": clean_dir,
+        "pdfs_indexed": len(idx),
+        "matched_excel_uids": matched_count,
+        "total_excel_uids": len(excel_rows),
+    }
 
 
 def _parse_uid_list(uid_list):
@@ -668,7 +768,7 @@ def _render_batch_prompt_md(run_id, batch_id, batch_json_path, result_json_path,
     buckets = ", ".join(f"`{b}`" for b in FAULT_BUCKETS)
     return f"""# AI Audit Batch — `{run_id}` / `{batch_id}` ({item_count} Policies)
 
-1. **Read Rules First:** Read `memory/DO_NOT_BREAK.md` AND `memory/AUDIT_RULES.md` before auditing or editing anything (₹5 rounding tolerance, <= ₹200 Excel OD+TP tolerance, 15/12/2026 Tata AIG cutoff, 3W/CV Portal GST exception, Schedule-only NCB, Mail-priority Fuel split, Pending/Endorsement info tags).
+1. **Read Rules First:** Read `memory/DO_NOT_BREAK.md` and `memory/AUDIT_RULES.md`. Treat the actual PDF as supreme ground truth ("PDF = God") and report every real discrepancy transparently without silently suppressing differences.
 2. **Audit Every Policy (100% — No Skipping):** Open `{batch_json_path}` and inspect **all {item_count} policies** one by one. If `needs_pdf_vision: true` or `pdf_layout_text` is truncated, open `pdf_path` directly. Compare:
    - **PDF Ground Truth** vs. **Extractor (`extractor_out`)** vs. **Excel (`excel_row`)** vs. **MineInsu Portal (`portal_row`)** vs. **Gmail Subject (`gmail`)**.
    - Catch human typos in Gmail subjects intelligently (e.g. `JPG`→`LPG`, wrong `CO`, missing/wrong Add-on, NCB, IDV, OD, TP, Net, Total, Expiry, Policy No).
@@ -1000,7 +1100,7 @@ Orchestrate parallel **Read-Only Subagents** in waves of **`{ws}`** (safe for 8 
 ---
 
 ## Strict Guardrails (ZERO EXCEPTIONS)
-1. **Read Rules First:** Read `memory/DO_NOT_BREAK.md` AND `memory/AUDIT_RULES.md` before auditing or editing anything (IRDAI OD+TP==Net, COMM PRE, TP IDV blank in Excel / `0` on portal, TP NCB blank, Package NCB=`0`, 2W mapping, India DD/MM/YYYY dates, ₹5 rounding tolerance, <= ₹200 Excel OD+TP tolerance, 15/12/2026 Tata AIG cutoff, 3W/CV Portal GST exception, Schedule-only NCB, Mail-priority Fuel split, Pending/Endorsement info tags).
+1. **Read Rules First:** Read `memory/DO_NOT_BREAK.md` and `memory/AUDIT_RULES.md`. Treat the actual PDF as supreme ground truth ("PDF = God") and report every real discrepancy transparently without silently suppressing differences.
 2. **Subagents are 100% READ-ONLY on Code & Git:** Each subagent may ONLY read its `batch_XX.json` (and `pdf_path` if `needs_pdf_vision: true` or truncated) and write its single output file `{rdir}batch_XX_result.json`. Subagents must NEVER edit `extract_policy_v2.py` or run `git commit`.
 3. **Single-Writer Commander:** ONLY you (the Main Commander) may edit `extract_policy_v2.py`, run tests/zero-diff checks, update `memory/STATE.md` + `memory/CHANGELOG.md`, and run `git commit`.
 4. **100% Coverage (Shared-Bug Protection):** Never skip policies even if `Extractor == Excel == Portal`.
