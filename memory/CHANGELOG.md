@@ -2,6 +2,11 @@
 
 *(Keep only the latest 10 entries; newest at top.)*
 
+## 2026-12-29 (36) — Wave 4 Final Surgical Fixes (`extract_policy_v2.py`, Pushed to `origin main`)
+- **Royal Sundaram `Car Shield` (`13816`, `13834`):** Added `TOTAL PREMIUM (Sec -IV)` / `NET PREMIUM (Sec I...IV)` (with `[^\n]*?` for nested `III(I)`) / `TOTAL PREMIUM PAYABLE` + `tp = net - od` and explicit `get_sub_product()` `Motor - 4w Package` rule.
+- **ICICI, USGI, Shriram, Zuno & Go Digit:** Added ICICI Health `10\d{10}` `policy_no` before `1000\d{8}` (`13761`), ICICI space-split 17-char VIN (`13798`), USGI inline-engine + L-1/L+1 wrapped chassis (`13735`), Shriram inline `& chassis` (`13797`), Zuno explicit labeled `Engine`/`Chassis` before merged table cells (`13805`), and Go Digit `len(chassis) == 16` guard (`13361` → `MBHCZCB3SMM924886`).
+- **Verification:** Live `extract_all()` passed **39/39 checks (0 failures)** across Wave 4 + Waves 1–3 regression guards, `test_accuracy.py` (14/14), and `test_system.py` (12/12).
+
 ## 2026-12-29 (35) — Wave 3 Delta Fixes (`extract_policy_v2.py`, Pushed to `origin main`)
 - **Malformed Xref Fallback (`extract_text()`):** Added `result.stdout.strip()` guard and `pdfplumber` fallback so Shriram PDFs with broken xref/trailer tables (`13569`, `13653`, `13655`) extract full text instead of returning `scanned_manual_required=True`.
 - **Shriram `13653` & Go Digit `13361`:** Relaxed `m_sr_yr2` space separator to `[ \t]+` (`13653` → `2016`), and made `\d{1,3}` optional on `m_dg_ch_wrap17` (`13361` → 17-char `MBHCZCB3SMM924886`).
@@ -50,8 +55,3 @@
 ## 2026-12-29 (27) — P10.8: Preserve 4W `CNG` Fuel for Excel (Portal Keeps `Petrol+CNG`)
 - **Extractor & Session Sync (`extract_policy_v2.py`, `core/session_manager.py`):** Kept `fuel = 'CNG'` for 4W CNG policies (`13735`, `13726`) instead of overwriting to `'Petrol'`, while preserving `portal_fuel = 'Petrol+CNG'` for MineInsu portal autofill.
 - **Tests (`test_accuracy.py`):** Added `test_p10_8_cng_fuel_preservation()` (`[14/14]`, 14/14 suites passed).
-
-## 2026-12-29 (26) — P10.7.1 Micro-Fix: Tata Inspection-Only OD (`13717`) & Header `HERO` Make (`13489`)
-- **Tata AIG `Others (F)` Guard (`extract_policy_v2.py`):** Removed `Total Others Premium (F)` fallback so only `Vehicle Inspection Charges` is added to OD (`13503` stays `3987`, `13717` RSA ₹116 stays out of OD at `6848`).
-- **Hero Make Header Guard (`extract_policy_v2.py`):** Normalized `HERO HONDA` → `HERO MOTOCORP` when schedule header prints `Make / Model / Variant HERO` (`13489` → `HERO MOTOCORP`, `13337` stays `HERO HONDA`).
-- **Tests (`test_accuracy.py`):** Added both regression assertions inside `test_p10_7_precision_fixes()` (13/13 suites passed).

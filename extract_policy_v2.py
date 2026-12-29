@@ -774,6 +774,11 @@ def get_policy_no(text, company):
         if m:
             return m.group(1).strip()
 
+        # ICICI Health (Elevate / Complete Health): explicit "Policy Number  100110217000" BEFORE generic 1000\d{8} (#13761)
+        m_ic_hl = re.search(r'Policy\s+(?:Number|No\.?)\s*[:\-]?\s*(10\d{10})\b', clean_text, re.IGNORECASE)
+        if m_ic_hl:
+            return m_ic_hl.group(1).strip()
+
         for pat in [
             r'\b(\d{4}/[A-Z0-9]+/\d+/\d+/\d+)\b',
             r'\b(\d{4}[a-z]?/[A-Z0-9]+/\d+/\d+/\d+)\b',
@@ -2829,18 +2834,26 @@ def get_engine_chassis(text, company, pages=None):
 
     if pages:
         if 'zuno' in comp_low:
-            tbl = extract_table_cells(pages, ["registration", "engine", "make", "model"])
-            if tbl:
-                for k, v in tbl.items():
-                    kl = k.lower()
-                    if "engine" in kl and v:
-                        cand = re.sub(r'\s+', '', v).upper()
-                        if _is_valid_engine_or_chassis(cand):
-                            engine = cand
-                    elif "chassis" in kl and v:
-                        cand = re.sub(r'\s+', '', v).upper()
-                        if _is_valid_engine_or_chassis(cand):
-                            chassis = cand
+            # Prefer clean explicit "Engine Number   E099908" over merged table-cell text (#13805)
+            m_zn_e = re.search(r'Engine\s*(?:No\.?|Number)\s*[:\-]?\s*([A-Z0-9]{5,20})\b', text, re.IGNORECASE)
+            if m_zn_e and _is_valid_engine_or_chassis(m_zn_e.group(1)):
+                engine = m_zn_e.group(1).strip().upper()
+            m_zn_c = re.search(r'Chassis\s*(?:No\.?|Number)\s*[:\-]?\s*([A-Z0-9]{10,20})\b', text, re.IGNORECASE)
+            if m_zn_c and _is_valid_engine_or_chassis(m_zn_c.group(1)):
+                chassis = m_zn_c.group(1).strip().upper()
+            if engine == PENDING or chassis == PENDING:
+                tbl = extract_table_cells(pages, ["registration", "engine", "make", "model"])
+                if tbl:
+                    for k, v in tbl.items():
+                        kl = k.lower()
+                        if engine == PENDING and "engine" in kl and v:
+                            cand = re.sub(r'\s+', '', v).upper()
+                            if len(cand) <= 20 and not re.match(r'^[A-Z]{2}\d{2}[A-Z]{1,2}\d{4}', cand) and _is_valid_engine_or_chassis(cand):
+                                engine = cand
+                        elif chassis == PENDING and "chassis" in kl and v:
+                            cand = re.sub(r'\s+', '', v).upper()
+                            if len(cand) <= 20 and _is_valid_engine_or_chassis(cand):
+                                chassis = cand
         elif 'bajaj' in comp_low:
             tbl = extract_table_cells(pages, ["engine", "chassis", "idv"])
             if tbl:
@@ -2883,14 +2896,17 @@ def get_engine_chassis(text, company, pages=None):
             if _is_valid_engine_or_chassis(val):
                 chassis = val.upper()
 
-    # Shriram CV: "GJ - 02 - YY - S8K8914787 &" / "GJ - 01 - TK - 24268 &" (13122, 13169)
-    if ('shri ram' in comp_low or 'shriram' in comp_low) and engine == PENDING:
-        m_sr_eng = re.search(
-            r'\b[A-Z]{2}\s*-\s*\d{2}\s*-\s*[A-Z]{1,3}\s*-?\s*([A-Z0-9]{5,20})\s*&',
+    # Shriram CV: "GJ - 02 - YY - S8K8914787 &" / "GJ - 01 - DX - 48993 & 00078821" (#13122, #13169, #13797)
+    if ('shri ram' in comp_low or 'shriram' in comp_low) and (engine == PENDING or chassis == PENDING):
+        m_sr_ec = re.search(
+            r'\b[A-Z]{2}\s*-\s*\d{2}\s*-\s*[A-Z]{1,3}\s*-?\s*([A-Z0-9]{5,20})\s*&\s*([A-Z0-9]{5,20})?',
             text, re.IGNORECASE
         )
-        if m_sr_eng and _is_valid_engine_or_chassis(m_sr_eng.group(1)):
-            engine = m_sr_eng.group(1).strip().upper()
+        if m_sr_ec:
+            if engine == PENDING and _is_valid_engine_or_chassis(m_sr_ec.group(1)):
+                engine = m_sr_ec.group(1).strip().upper()
+            if chassis == PENDING and m_sr_ec.group(2) and _is_valid_engine_or_chassis(m_sr_ec.group(2)):
+                chassis = m_sr_ec.group(2).strip().upper()
 
     # Kotak Motor: summary box on last page (splits Engine/Chassis with 1 space, columns with 2+ spaces)
     if 'kotak' in comp_low and (engine == PENDING or chassis == PENDING):
@@ -2963,6 +2979,19 @@ def get_engine_chassis(text, company, pages=None):
                 engine = _ue
             if chassis == PENDING and _is_valid_engine_or_chassis(_uc):
                 chassis = _uc
+        # Universal Sompo 4W: Chassis wrapped across L-1 & L+1 while Engine is complete on the Reg No line (#13735)
+        if engine == PENDING or chassis == PENDING:
+            m_us_4w2 = re.search(
+                r'\n[ \t]*([A-HJ-NPR-Z0-9]{8,14})[ \t]+[^\n]+\n[ \t]*[A-Z]{2}\d{2}[A-Z]{1,3}\d{4}[ \t]+([A-Z0-9]{7,18})[ \t]+[^\n]+\n[ \t]*([A-HJ-NPR-Z0-9]{3,9})\b',
+                text
+            )
+            if m_us_4w2:
+                _ue2 = m_us_4w2.group(2).strip().upper()
+                _uc2 = (m_us_4w2.group(1) + m_us_4w2.group(3)).strip().upper()
+                if engine == PENDING and _is_valid_engine_or_chassis(_ue2):
+                    engine = _ue2
+                if chassis == PENDING and _is_valid_engine_or_chassis(_uc2):
+                    chassis = _uc2
 
     # Go Digit: watermark-tolerant Engine No ("Engine No. R E20ARH60459", "Engine No. A AM1LSD013906") & wrapped Chassis ("MBHCZCB3SMM92488 20\nEngine No. ...\n6")
     if 'digit' in comp_low:
@@ -2970,7 +2999,7 @@ def get_engine_chassis(text, company, pages=None):
             m_dg_eng_wm = re.search(r'Engine\s*No\.?\s+[A-Z]\s+([A-Z0-9]{7,25})\b', text)
             if m_dg_eng_wm and _is_valid_engine_or_chassis(m_dg_eng_wm.group(1)):
                 engine = m_dg_eng_wm.group(1).strip().upper()
-        if chassis == PENDING:
+        if chassis == PENDING or len(chassis) == 16:
             m_dg_ch_wrap17 = re.search(r'\b([A-HJ-NPR-Z0-9]{16})(?:[ \t]+\d{1,3})?[ \t]*\n[ \t]*Engine\s*No\.[^\n]*\n[ \t]*([A-HJ-NPR-Z0-9])[ \t]*(?:\n|$)', text)
             if m_dg_ch_wrap17 and _is_valid_engine_or_chassis(m_dg_ch_wrap17.group(1) + m_dg_ch_wrap17.group(2)):
                 chassis = (m_dg_ch_wrap17.group(1) + m_dg_ch_wrap17.group(2)).upper()
@@ -2978,6 +3007,14 @@ def get_engine_chassis(text, company, pages=None):
             m_dg_ch_wrap = re.search(r'\b([A-HJ-NPR-Z0-9]{15,17})\s+\d{1,3}\s*\n\s*Engine\s*No\.', text)
             if m_dg_ch_wrap and _is_valid_engine_or_chassis(m_dg_ch_wrap.group(1)):
                 chassis = m_dg_ch_wrap.group(1).strip().upper()
+
+    # ICICI 2W/4W: space-split 17-char VIN ("Chassis No.  ME3U3S5C1GH4 88463") (#13798)
+    if 'icici' in comp_low and chassis == PENDING:
+        m_ic_ch_sp = re.search(r'Chassis\s*No\.?\s*[:\-]?\s*([A-HJ-NPR-Z0-9]{8,14})[ \t]([A-HJ-NPR-Z0-9]{3,9})\b', text, re.IGNORECASE)
+        if m_ic_ch_sp:
+            _ic_vin = (m_ic_ch_sp.group(1) + m_ic_ch_sp.group(2)).upper()
+            if len(_ic_vin) == 17 and _is_valid_engine_or_chassis(_ic_vin):
+                chassis = _ic_vin
 
     # Go Digit: "Engine No.                 K15BN1075751                           Chassis No.          MA3BNC32SKG168990"
     if engine == PENDING:
@@ -3872,6 +3909,21 @@ def get_premiums(text, company, pages=None, col_text=""):
             if v_net: r['net'] = v_net
             v_tot = _last_amount_in_row(find_same_row_value_in_column(pages, r'TOTAL\s+PREMIUM\s+PAYABLE', 300, 595))
             if v_tot: r['gross'] = v_tot
+        # Car Shield Private Car Package Policy layout ("TOTAL PREMIUM (Sec -IV)", "NET PREMIUM (Sec I,II,III(I),III(II),IV)") (#13816, #13834)
+        if not r['od']:
+            m_rs_od = re.search(r'TOTAL\s+PREMIUM\s*\(\s*Sec\s*-?\s*IV\s*\)\s+([\d,]+(?:\.\d{1,2})?)', text, re.IGNORECASE)
+            if m_rs_od:
+                r['od'] = clean_amount(m_rs_od.group(1))
+        if not r['net']:
+            m_rs_net = re.search(r'NET\s+PREMIUM\s*\(\s*Sec\s+I[^\n]*?IV\s*\)\s+([\d,]+(?:\.\d{1,2})?)', text, re.IGNORECASE)
+            if m_rs_net:
+                r['net'] = clean_amount(m_rs_net.group(1))
+        if not r['gross']:
+            m_rs_tot = re.search(r'TOTAL\s+PREMIUM\s+PAYABLE\s+([\d,]+(?:\.\d{1,2})?)', text, re.IGNORECASE)
+            if m_rs_tot:
+                r['gross'] = clean_amount(m_rs_tot.group(1))
+        if r['net'] and r['od'] and not r['tp'] and safe_float(r['net']) > safe_float(r['od']):
+            r['tp'] = str(int(round(safe_float(r['net']) - safe_float(r['od']))))
 
     # ── Kotak Mahindra / Zurich Kotak ─────────────────────────────────────
     if 'kotak' in comp_lower:
@@ -4851,6 +4903,13 @@ def get_sub_product(text, company, od, tp, model="", cc=""):
         if 'liability' in low[:1800]:
             return "Motor - SA TP - 4w", "Motor"
         return "Motor - 4w Package", "Motor"
+
+    # ── Royal Sundaram Motor Rules ────────────────────────────────────────
+    if 'royal sundaram' in comp_lower:
+        if re.search(r'car\s+shield\s+private\s+car\s+package|private\s+car\s+package\s+policy', low[:2000]):
+            return "Motor - 4w Package", "Motor"
+        if re.search(r'two\s+wheeler\s+package', low[:2000]):
+            return "Motor - 2w Package", "Motor"
 
     # ── Kotak Mahindra / Zurich Kotak Motor Rules ─────────────────────────
     if 'kotak' in comp_lower:
