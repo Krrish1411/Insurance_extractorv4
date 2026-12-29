@@ -2,6 +2,12 @@
 
 *(Keep only the latest 10 entries; newest at top.)*
 
+## 2026-12-29 (29) — Wave 1 Surgical Fixes (Phases 1–4, Pushed to `origin main`)
+- **Phase 1 (`9e887ab`, `extract_policy_v2.py`):** Tata AIG Health full-text `Net`/`Gross`/`Sum Insured`, Tata AIG 4W `Total IDV` & strict Section B TP, Go Digit 2W SA TP Net `1014`, Oriental Health Issue-Office-free `sum_idv` & printed/completed-year `age`, Liberty Health parenthesized `start_date` (Stamp Duty excluded).
+- **Phase 2 (`27e5018`, `extract_policy_v2.py`):** `_fix_intermediary()` newline/label stripping + Tata AIG Health & Chola CV 3-word intermediary; global no-space salutation strip + Bajaj single-line `Proposer Name`/`Dear`, Shriram wrapped surname, Tata AIG 2W `Hi MR.` (blocks `Unlock`), Oriental trailing initial.
+- **Phase 3 (`309c776`, `extract_policy_v2.py`):** `_is_valid_engine_or_chassis()` boilerplate/prefix guard + short 5–8 char IDs, SBI CV `&` pair, Bajaj wrapped chassis, Shriram `ATUL AUTO`/`ATUL SHAKTI`, Tata `Hire Purchase` clip, USGI `MAHINDR` bleed strip, Bajaj `ACNCB` reject + `gusto` in `get_tw_type()`.
+- **Phase 4 (`2ce461f`, `core/portal_vehicle_map.py`, `extract_policy_v2.py`):** Added 11 canonical `portal_model` aliases and mapped `HYBRID`/`PETROL HYBRID`/`STRONG HYBRID` → `portal_fuel='Petrol/Hybrid'`.
+
 ## 2026-12-29 (28) — `/audit` Pre-Flight 4-Source Tweaker, Local PDF Folder & Cloud Wave Launcher (Phases 1–4)
 - **Fresh Audit Baseline (`memory/AUDIT_RULES.md`, `core/ai_audit_engine.py`):** Replaced stale suppression rules with the fresh Raw-Diff Baseline (`PDF = God`, Zero Silent Suppression, 4-Way Blame, Gmail Subject Hygiene) and stripped hardcoded tolerance lists from prompts.
 - **Pre-Flight, Local PDF Folder & Cloud Pack (`core/ai_audit_engine.py`, `routes/ai_audit_routes.py`):** Added `~`-jailed recursive `local_pdf_dir` lookup, 7-bucket 4-source alignment matrix with atomic overrides (`excluded_dates`, `included`, `manual_gmail_subject`, `skip_mail_check`), clean `cloud_audit_pack/` (`clean_manifest.json` + `AUDIT_RULES.md`), and `get_cloud_wave_prompt_text()`.
@@ -45,7 +51,3 @@
 - **SBI Current NCB (`extract_policy_v2.py`):** Checked Page-1 `NCB (%)` in `schedule_text` before Page-4 Previous Policy `No Claim Bonus %` in `get_ncb()`.
 - **Liberty Wrapped Expiry (`extract_policy_v2.py`):** Added parenthesized `Period of Insurance ... To ... (DD/MM/YYYY)` matcher for Liberty in `get_expiry()`.
 - **Scanned PDF Flag (`extract_policy_v2.py`):** Added `is_scanned_pdf=True` (`needs_ocr=True`, `ocr_warning="Scanned image-only PDF"`) to the scanned early-return dict and `is_scanned_pdf=(len((text or "").strip()) < 40)` to the normal return dict in `extract_all()`.
-
-## 2026-12-28 (19) — Phase 07 (Wave B Finale): ICICI `Motor - PA` & `Family Shield` + Push #2
-- **ICICI `Motor - PA` (`extract_policy_v2.py`):** Added CPA Owner-Driver rule (`compulsory personal accident` / `cpa owner-driver` / `cpa (owner-driver)`) → `("Motor - PA", "Motor")` at the top of the ICICI block in `get_sub_product()`.
-- **`Family Shield` Individual vs Floater (`extract_policy_v2.py`):** Replaced bare `'family' in low` check with `\bfloater\b|\bfamily\s+floater\b`, returning `"Health - Indvidual"` (matching `static/js/constants.js`) for Individual policies.
