@@ -2370,7 +2370,10 @@ def get_vehicle(text, company, pages=None):
         if re.match(r'^M\s*&\s*M$', make_u.strip()):
             make = "MAHINDRA"
         elif re.search(r'\bHERO\s+(?:[A-Z]\s+)?HONDA(?:\s+[A-Z])?\b', make_u):
-            make = "HERO HONDA"
+            if re.search(r'Make\s*/\s*Model\s*/\s*Variant\s+HERO\b(?!\s+HONDA)', text, re.IGNORECASE):
+                make = "HERO MOTOCORP"
+            else:
+                make = "HERO HONDA"
         elif make_u.strip() == "HERO":
             make = "HERO MOTOCORP"
         elif re.match(r'^HONDA\s+MOTORCYCLE\b', make_u):
@@ -3922,9 +3925,9 @@ def get_premiums(text, company, pages=None, col_text=""):
                         r['tp'] = str(new_tp)
                         r['od'] = str(net_i - new_tp)
                     else:
-                        # 6-part Tata AIG format: Vehicle Inspection Charges / Total Others Premium (F) belongs in OD (13503)
+                        # 6-part Tata AIG format: ONLY Vehicle Inspection Charges belongs in OD (13503), never RSA in Others (F) (13717)
                         m_insp = re.search(
-                            r'(?:Vehicle\s+Inspection\s+Charges|Total\s+Others\s+Premium\s*\(?F\)?)[^\d\n]{0,20}([\d,]+\.?\d*)',
+                            r'Vehicle\s+Inspection\s+Charges[^\d\n]{0,20}([\d,]+\.?\d*)',
                             t_clean,
                             re.IGNORECASE,
                         )

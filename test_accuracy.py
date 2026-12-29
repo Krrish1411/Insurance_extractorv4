@@ -1281,6 +1281,19 @@ def test_p10_7_precision_fixes():
     tp = get_premiums(tata_6p, "Tata AIG General Insurance Company Limited")
     assert tp["od"] == "3986" and tp["tp"] == "4291" and tp["net"] == "8277", f"Tata 6-part mismatch: {tp}"
 
+    # 1b. Tata AIG 6-part policy with RSA in Others (F) and NO Vehicle Inspection Charges must NOT add RSA into OD (13717)
+    tata_rsa_f = (
+        "Tata AIG General Insurance Company Limited\n"
+        "Total Own Damage Premium (D) ₹ 6848.00\n"
+        "Total Liability Premium (A) ₹ 4000.00\n"
+        "(Add) Road Side Assistance (TA19) ₹ 116.00\n"
+        "Total Others Premium (F) ₹ 116.00\n"
+        "Net Premium ₹ 10964.00\n"
+        "Total Premium ₹ 12938.00\n"
+    )
+    tp_rsa = get_premiums(tata_rsa_f, "Tata AIG General Insurance Company Limited")
+    assert tp_rsa["od"] == "6848", f"RSA in Others (F) must NOT be added to OD: {tp_rsa}"
+
     # 2. SME Fire / Dwelling COMM PRE excludes positive Terrorism Premium (ICICI & Bajaj)
     ic_fire = (
         "ICICI Lombard General Insurance Company Limited\n"
@@ -1316,11 +1329,16 @@ def test_p10_7_precision_fixes():
         r_ic0 = extract_all("dummy_ic_fire_0.pdf")
     assert r_ic0["comm_pre"] == r_ic0["net_amount"], f"Zero-terrorism Fire must keep comm_pre==net: {r_ic0}"
 
-    # 3. HERO HONDA preserved (13337), bare HERO -> HERO MOTOCORP (13489)
+    # 3. HERO HONDA preserved (13337), bare HERO / Tata header HERO -> HERO MOTOCORP (13489)
     mk_hh, _, _, _, _ = get_vehicle("Vehicle Make / Model HERO HONDA / SPLENDOR PLUS\n", "ICICI Lombard General Insurance Company Limited")
     assert mk_hh == "HERO HONDA", f"Expected HERO HONDA, got {mk_hh}"
     mk_h, _, _, _, _ = get_vehicle("Make / Model / Variant HERO / SPLENDOR / PLUS\n", "Tata AIG General Insurance Company Limited")
     assert mk_h == "HERO MOTOCORP", f"Expected HERO MOTOCORP, got {mk_h}"
+    mk_h_hdr, _, _, _, _ = get_vehicle(
+        "Make / Model / Variant   HERO\n3. Vehicle Details: HERO HONDA / SPLENDOR PLUS DRUM\n",
+        "Tata AIG General Insurance Company Limited",
+    )
+    assert mk_h_hdr == "HERO MOTOCORP", f"Expected HERO MOTOCORP when header says HERO, got {mk_h_hdr}"
 
     # 4. Bajaj 2W wrapped table (13113)
     bj_wrap = "TWO-WHEELERPACKAGEPOLICYSCHEDULE\nME4JC446EA82 HONDA-AC- STD(109\n42864 TIVA CC)\n"
