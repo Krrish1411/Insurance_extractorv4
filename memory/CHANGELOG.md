@@ -2,6 +2,10 @@
 
 *(Keep only the latest 10 entries; newest at top.)*
 
+## 2026-12-29 (27) — P10.8: Preserve 4W `CNG` Fuel for Excel (Portal Keeps `Petrol+CNG`)
+- **Extractor & Session Sync (`extract_policy_v2.py`, `core/session_manager.py`):** Kept `fuel = 'CNG'` for 4W CNG policies (`13735`, `13726`) instead of overwriting to `'Petrol'`, while preserving `portal_fuel = 'Petrol+CNG'` for MineInsu portal autofill.
+- **Tests (`test_accuracy.py`):** Added `test_p10_8_cng_fuel_preservation()` (`[14/14]`, 14/14 suites passed).
+
 ## 2026-12-29 (26) — P10.7.1 Micro-Fix: Tata Inspection-Only OD (`13717`) & Header `HERO` Make (`13489`)
 - **Tata AIG `Others (F)` Guard (`extract_policy_v2.py`):** Removed `Total Others Premium (F)` fallback so only `Vehicle Inspection Charges` is added to OD (`13503` stays `3987`, `13717` RSA ₹116 stays out of OD at `6848`).
 - **Hero Make Header Guard (`extract_policy_v2.py`):** Normalized `HERO HONDA` → `HERO MOTOCORP` when schedule header prints `Make / Model / Variant HERO` (`13489` → `HERO MOTOCORP`, `13337` stays `HERO HONDA`).
@@ -44,7 +48,3 @@
 ## 2026-12-28 (18) — Phase 06 (Wave B): Bajaj `GPG/PPG` & Schedule `Expiry` Anchor
 - **Sub-Product (`extract_policy_v2.py`):** Mapped `Global Personal Guard` and `Premium Personal Guard` to `("Health - PA - GPG / PPG", "Health")` in `get_sub_product()`.
 - **Expiry Anchor (`extract_policy_v2.py`):** Added Bajaj-specific schedule expiry matcher in `get_expiry()` stripping `previous policy` / `prev. policy` / `expiring` lines before reading `Expiry Date`.
-
-## 2026-12-28 (17) — Phase 05 (Wave B): `get_sum_insured()` 35L Typo, Hijack Fix & Bajaj WC/Marine
-- **Explicit Labels First (`extract_policy_v2.py`):** Added Bajaj Marine (`Sum proposed for Insurance`), Bajaj/Go Digit WC (`Total Declared wages`), and explicit `Total Sum Insured` / `Limit of Indemnity` / `Sum Insured Opted` / `Accidental Death Benefit` before hardcoded fallbacks.
-- **Typo & Fallback Order (`extract_policy_v2.py`):** Split `'35,00,000'` (`'3500000'`) from `'3,50,00,000'`/`'35000000'` (`'35000000'`) and moved the hardcoded amount list after `m_icici_si`.
