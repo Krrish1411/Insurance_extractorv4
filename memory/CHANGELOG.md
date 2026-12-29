@@ -2,6 +2,11 @@
 
 *(Keep only the latest 10 entries; newest at top.)*
 
+## 2026-12-29 (32) — Wave 1 Final 9-UID Fixes (Phases 1–2, Pushed to `origin main`)
+- **Phase 1 (`e0a9f6b`, `extract_policy_v2.py`):** Added Kotak Motor summary-box engine/chassis parser (`13112`, `13138`, `13295`, `13299`), changed Bajaj 2W `m_bj_wrap` to non-greedy `{0,2}?` + pre-return guard (`13184` → `ACTIVA` / `SCOOTER`), clipped Tata AIG 2W `Hypothecation NA` bleed (`13248` → `SPLENDOR`), and allowed 1 intervening line in Chola CV `m_ch_ag` (`13251` → `PATEL AESHA GIRISHKUMAR`).
+- **Phase 2 (`extract_policy_v2.py`):** Fixed Shriram CV wrapped 2-line vehicle table for `ATUL SHAKTI PICKUP BS 6` (`13122`), `ATUL SHAKTI 435` (`13169`), trailing `mfg_year` (`2018`, `2025`), and added `m_sr_eng` in `get_engine_chassis()` (`S8K8914787`, `24268`).
+- **Verification:** Live `extract_all()` **9/9 real PDFs (0 failures)**, `test_accuracy.py` (14/14), and `test_system.py` (12/12) passed. Ready for Wave 2.
+
 ## 2026-12-29 (31) — Wave 1 Micro-Patch: Final 4 Regex Fixes (`extract_policy_v2.py`, Pushed to `origin main`)
 - **Oriental Health `13220`:** Made colon optional after `Insured Name` (`:?[ \t]+`) so `clean_horizontal_text()` matches `PATEL PRADIP G.`.
 - **Tata AIG Health `13188`:** Allowed `(?:[^\n]*\n){0,2}` wrapped header lines in both `m_ta_h_tbl` Net/Gross patterns (`24649`/`24649`).
@@ -47,9 +52,3 @@
 - **Liberty (`extract_policy_v2.py`):** Allowed 2–3 line wrapped registration numbers in `get_reg()` (`13512` → `GJ01HU4605`), stripped `HATCH BACK` wrap noise on final Liberty model (`13465` → `SWIFT`), and added a post-`_clean_mm` `MARUTI/CELERIO` fallback (`13512` → `MARUTI` / `CELERIO`).
 - **Magma, Bajaj, Go Digit & HDFC (`extract_policy_v2.py`):** Added Magma `Vehicle Make/Model` next-line model + `Vehicle Registration Date` year ignoring `IRDA` lines (`13598` → `CRETA` / `2022`), Bajaj 2W `NCB% CC/KW ...` row (`13113`), HDFC `Cubic Capacity` (`13126`), and Go Digit 2W `Variant (Sub-` / watermark-tolerant `Model/Vehicle` (`13103` → `CT100`, `13470` → `CB SHINE`).
 - **Total IDV (`extract_policy_v2.py`):** Updated USGI CV `ACCESSORIES ACCESSORIES KIT` to return the rightmost total (`13433` → `4220000`), required 2+ currency amounts on Zuno `Year`/`st` row (`13514` → `202986`), and added Go Digit vertical component sum (`13459` → `631926`).
-
-## 2026-12-28 (22) — P10.5 Phase 2: USGI NCB/CNG, Bajaj 2W Fuel, Chola/ICICI Expiry & Health Age
-- **USGI NCB & Fuel (`extract_policy_v2.py`):** Added Nominee/NCB% row (`13735` → `45`), OD-ratio NCB fallback (`13330` `934/3734` → `25`), and explicit `m_us_cng` (`13735` extracts `CNG` → `portal_fuel='Petrol+CNG'`, keeping existing 4W CNG business rule intact).
-- **Bajaj 2W Fuel/CC (`extract_policy_v2.py`):** Added `\b` boundary to `m_trans` fuel regex (stopped `2010\nElectrical` leak on `13113`, restoring `cc='109'`) and added safe 50–500 CC Petrol guard for ICE Bajaj 2W (`13113` → `Petrol`).
-- **Start/Expiry Dates (`extract_policy_v2.py`):** Added ICICI Health `Policy Start Date & Time` match (`13769` → `25/12/2026` start, `24/12/2027` expiry; prevents Stamp Duty `04-Sep-2028` leak) and allowed spaces around `/` in Cholamandalam `from ... to midnight on` (`13570` → `21/12/2026`–`20/12/2027`).
-- **Health Age (`extract_policy_v2.py`):** Added Tata AIG Health Card / `Insured Persons Details` (`13651` → `26`) and ICICI Health `DD-Mon-YYYY` member table eldest age (`13551` → `44`).

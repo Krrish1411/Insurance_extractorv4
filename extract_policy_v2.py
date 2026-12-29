@@ -1824,11 +1824,21 @@ def get_vehicle(text, company, pages=None):
         if make == PENDING and re.search(r'\bATUL\s+AUTO\b', text, re.IGNORECASE):
             make = 'ATUL AUTO'
         if model == PENDING:
-            m_sr_atul = re.search(r'\b(ATUL\s+SHAKTI\s+(?:PICKUP\s+BS\s*6|\d{3}|[A-Z0-9\s]{2,18}?))(?=\s{2,}|\n|/|$)', text, re.IGNORECASE)
+            m_sr_atul = re.search(
+                r'\bATUL\s+AUTO\s*-\s*ATUL\s+[^\n]+\n[^\n]*?\b(SHAKTI\s+(?:PICKUP\s+BS\s*6|\d{3}))\b',
+                text, re.IGNORECASE
+            )
             if m_sr_atul:
-                model = re.sub(r'\s+', ' ', m_sr_atul.group(1)).strip().upper()
+                model = f"ATUL {re.sub(r'\s+', ' ', m_sr_atul.group(1)).strip().upper()}"
+            else:
+                m_sr_atul2 = re.search(r'\b(ATUL\s+SHAKTI\s+(?:PICKUP\s+BS\s*6|\d{3}|[A-Z0-9\s]{2,18}?))(?=\s{2,}|\n|/|$)', text, re.IGNORECASE)
+                if m_sr_atul2:
+                    model = re.sub(r'\s+', ' ', m_sr_atul2.group(1)).strip().upper()
         if mfg == PENDING:
             m_sr_yr2 = re.search(r'(?:YEAR\s+OF\s+MFG|MFG\.?\s*YEAR)[^\d\n]{0,20}(199\d|20[0-2]\d)\b', text, re.IGNORECASE)
+            if not m_sr_yr2:
+                # Wrapped row under "DATE OF REGN." (e.g., "... SHAKTI PICKUP BS 6   2018")
+                m_sr_yr2 = re.search(r'\b\d{2}/\d{2}/(?:199\d|20[0-2]\d)[ \t]+\d+[ \t]*\+[ \t]*\d+[^\n]*\n[^\n]*?[ \t]{2,}(199\d|20[0-2]\d)[ \t]*(?:\n|$)', text)
             if m_sr_yr2:
                 mfg = m_sr_yr2.group(1)
         m_sr = re.search(r'([A-Z]+)\s*-\s*([A-Z0-9\s\.]+?)\s+(?:SEDAN|HATCHBACK|SUV|MUV|MPV|VAN|JEEP)?\s*/\s*(PETROL|DIESEL|CNG|LPG|ELECTRIC)\s+(\d{2,5})\s*/\s*\d+\s*/\s*(20\d{2}|19[5-9]\d)', text, re.IGNORECASE)
@@ -2802,6 +2812,15 @@ def get_engine_chassis(text, company, pages=None):
             val = m_c.group(1).strip()
             if _is_valid_engine_or_chassis(val):
                 chassis = val.upper()
+
+    # Shriram CV: "GJ - 02 - YY - S8K8914787 &" / "GJ - 01 - TK - 24268 &" (13122, 13169)
+    if ('shri ram' in comp_low or 'shriram' in comp_low) and engine == PENDING:
+        m_sr_eng = re.search(
+            r'\b[A-Z]{2}\s*-\s*\d{2}\s*-\s*[A-Z]{1,3}\s*-\s*([A-Z0-9]{5,20})\s*&',
+            text, re.IGNORECASE
+        )
+        if m_sr_eng and _is_valid_engine_or_chassis(m_sr_eng.group(1)):
+            engine = m_sr_eng.group(1).strip().upper()
 
     # Kotak Motor: summary box on last page (splits Engine/Chassis with 1 space, columns with 2+ spaces)
     if 'kotak' in comp_low and (engine == PENDING or chassis == PENDING):
