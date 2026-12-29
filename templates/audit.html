@@ -198,6 +198,11 @@
         </label>
       </div>
       <div id="audit-excel-status" style="font-size:0.78rem; color:var(--muted);">Active Excel: default workbook.</div>
+      <div class="row" style="margin-top:4px;">
+        <input type="text" id="input-local-pdf-dir" placeholder="Local PDF folder (e.g. ~/Downloads/2026-12)" style="flex:1; min-width:160px;" />
+        <button type="button" class="btn btn-sm" id="btn-save-pdf-dir">📁 Save &amp; Scan Folder</button>
+      </div>
+      <div id="local-pdf-dir-status" style="font-size:0.78rem; color:var(--muted);">Local PDF folder: not configured (using vault/benchmark cache).</div>
     </div>
 
     <div class="card">
@@ -243,25 +248,102 @@
     </div>
   </section>
 
-  <!-- Built-In Master Commander + Parallel Subagents Launch Card -->
-  <section class="cmd-card" id="commander-card">
+  <!-- Step 2.5: Pre-Flight 4-Source Alignment & Batch Tweaker -->
+  <section class="card" id="preflight-card" style="gap:10px;">
     <div class="row" style="justify-content:space-between;">
-      <div>
-        <div class="step-title" style="color:var(--accent-text);">Master Commander + Parallel Subagents</div>
-        <div id="commander-subtitle" style="font-size:0.84rem; font-weight:600; color:var(--text);">Ready for Run: 0 batches • Paste into Antigravity (Helium High).</div>
+      <div class="row" style="gap:10px;">
+        <div class="step-title">Step 2.5 • Pre-Flight 4-Source Alignment &amp; Batch Tweaker</div>
+        <span class="badge b-ok" id="preflight-included-badge">Included: 0 / 0</span>
       </div>
-      <div class="row">
-        <select id="commander-wave-select" aria-label="Wave Size">
-          <option value="3" selected>3 Subagents / Wave (8GB RAM Safe)</option>
-          <option value="4">4 Subagents / Wave (Fast)</option>
-        </select>
-        <button type="button" class="btn btn-primary btn-sm" id="btn-copy-commander">📋 Copy Master Commander Prompt</button>
-        <button type="button" class="btn btn-sm" id="btn-preview-commander">👁️ Preview Prompt</button>
-        <a class="btn btn-sm" id="btn-download-commander" href="#">⬇️ Download .md</a>
+      <button type="button" class="btn btn-sm" id="btn-refresh-preflight">🔄 Rescan Alignment</button>
+    </div>
+    <div class="row" style="gap:6px; flex-wrap:wrap; align-items:center;">
+      <span style="font-size:0.76rem; color:var(--muted); font-weight:600;">Exclude dates:</span>
+      <div id="preflight-date-chips" class="chips" style="gap:5px;">
+        <span style="font-size:0.75rem; color:var(--muted);">No Excel dates loaded yet.</span>
       </div>
     </div>
-    <pre id="commander-preview-pre" class="cmd-pre"></pre>
+    <div id="preflight-chips" class="chips"></div>
+    <div class="row" style="justify-content:space-between; flex-wrap:wrap; gap:8px;">
+      <input type="text" id="preflight-search" placeholder="Search UID, client, policy, insurer..." style="min-width:250px; flex:1; max-width:420px;" />
+      <div class="row" style="gap:6px;">
+        <button type="button" class="btn btn-sm" id="btn-preflight-include-bucket">✓ Include Visible</button>
+        <button type="button" class="btn btn-sm" id="btn-preflight-exclude-bucket">✕ Exclude Visible</button>
+      </div>
+    </div>
+    <div class="table-wrap" style="max-height:420px; overflow-y:auto;">
+      <table>
+        <thead style="position:sticky; top:0; z-index:2; background:var(--surface-2);">
+          <tr>
+            <th style="width:52px;">Incl</th>
+            <th>UID &amp; Date</th>
+            <th>Client / Insurer</th>
+            <th>4-Source Status</th>
+            <th>Bucket / Tags</th>
+            <th>Manual Gmail Subject &amp; Skip Mail</th>
+          </tr>
+        </thead>
+        <tbody id="preflight-tbody">
+          <tr><td colspan="6" class="empty" style="padding:14px;">Select a run or click <b>Rescan Alignment</b> to inspect the 4-source matrix.</td></tr>
+        </tbody>
+      </table>
+    </div>
   </section>
+
+  <!-- Primary: Cloud Gemini Wave Launcher -->
+  <section class="cmd-card" id="cloud-launcher-card" style="gap:10px;">
+    <div class="row" style="justify-content:space-between; flex-wrap:wrap; gap:8px;">
+      <div>
+        <div class="step-title" style="color:var(--accent-text);">Cloud Gemini Wave Launcher (Primary • PDF = God)</div>
+        <div style="font-size:0.8rem; color:var(--muted);">Upload this exact folder to Google Drive, paste its Drive link below, choose Waves, and copy your tailored Cloud Gemini prompt.</div>
+      </div>
+    </div>
+    <div class="row" style="gap:8px; flex-wrap:wrap; background:var(--surface-2); border:1px solid var(--border); border-radius:8px; padding:8px 10px;">
+      <span style="font-size:0.78rem; font-weight:700; color:var(--text);">Folder to Upload:</span>
+      <code id="cloud-pack-path" style="font-size:0.78rem; flex:1; word-break:break-all;">-</code>
+      <button type="button" class="btn btn-sm" id="btn-copy-pack-path">📋 Copy Folder Path</button>
+    </div>
+    <div class="row" style="gap:8px; flex-wrap:wrap;">
+      <input type="text" id="input-drive-url" placeholder="Paste Google Drive folder link here..." style="flex:2; min-width:220px;" />
+      <select id="select-total-waves" aria-label="Total Waves">
+        <option value="2">2 Waves</option>
+        <option value="3">3 Waves</option>
+        <option value="4" selected>4 Waves</option>
+        <option value="5">5 Waves</option>
+        <option value="6">6 Waves</option>
+      </select>
+      <select id="select-wave-index" aria-label="Active Wave">
+        <option value="1" selected>Wave 1</option>
+      </select>
+      <button type="button" class="btn btn-primary btn-sm" id="btn-copy-cloud-prompt">📋 Copy Wave Prompt</button>
+      <button type="button" class="btn btn-sm" id="btn-preview-cloud-prompt">👁️ Preview</button>
+      <button type="button" class="btn btn-sm" id="btn-download-cloud-prompt">⬇️ Download .md</button>
+    </div>
+    <pre id="cloud-prompt-pre" class="cmd-pre"></pre>
+  </section>
+
+  <!-- Secondary: Local Antigravity Master Commander (Collapsible) -->
+  <details id="antigravity-commander-details" style="background:var(--surface); border:1px solid var(--border); border-radius:12px; padding:8px 14px;">
+    <summary style="cursor:pointer; font-size:0.84rem; font-weight:700; color:var(--muted); padding:4px 0;">⚙️ Secondary: Local Antigravity Master Commander (Optional)</summary>
+    <section class="cmd-card" id="commander-card" style="margin-top:10px; border:none; padding:6px 0 2px;">
+      <div class="row" style="justify-content:space-between;">
+        <div>
+          <div class="step-title" style="color:var(--accent-text);">Master Commander + Parallel Subagents</div>
+          <div id="commander-subtitle" style="font-size:0.84rem; font-weight:600; color:var(--text);">Ready for Run: 0 batches • Paste into Antigravity (Helium High).</div>
+        </div>
+        <div class="row">
+          <select id="commander-wave-select" aria-label="Wave Size">
+            <option value="3" selected>3 Subagents / Wave (8GB RAM Safe)</option>
+            <option value="4">4 Subagents / Wave (Fast)</option>
+          </select>
+          <button type="button" class="btn btn-primary btn-sm" id="btn-copy-commander">📋 Copy Master Commander Prompt</button>
+          <button type="button" class="btn btn-sm" id="btn-preview-commander">👁️ Preview Prompt</button>
+          <a class="btn btn-sm" id="btn-download-commander" href="#">⬇️ Download .md</a>
+        </div>
+      </div>
+      <pre id="commander-preview-pre" class="cmd-pre"></pre>
+    </section>
+  </details>
 
   <!-- Executive Summary, Insurer Breakdown & 1-Click Report Exports -->
   <section class="card" style="gap:12px;">
@@ -390,6 +472,6 @@
   </section>
 </main>
 
-<script src="/static/js/audit_dashboard.js?v=2.0"></script>
+<script src="/static/js/audit_dashboard.js?v=3.0"></script>
 </body>
 </html>

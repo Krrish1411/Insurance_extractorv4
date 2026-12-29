@@ -14,6 +14,20 @@
   let liveSyncTimer = null;
   let buildPollTimer = null;
   let buildPollTicks = 0;
+  let preflightData = null;
+  let preflightFilter = "ALL";
+  let preflightSearch = "";
+  let cloudPreviewOpen = false;
+
+  const PREFLIGHT_BUCKET_META = {
+    READY_4_OF_4: { label: "4/4 Ready", cls: "b-ok" },
+    MISSING_GMAIL: { label: "Missing Gmail", cls: "b-blue" },
+    MISSING_PORTAL: { label: "Missing Portal", cls: "b-purple" },
+    PORTAL_ONLY: { label: "Portal-Only (Nov)", cls: "b-warn" },
+    MISSING_PDF: { label: "Missing PDF", cls: "b-err" },
+    SPECIAL_CANCELLED: { label: "Cancelled", cls: "b-muted" },
+    SPECIAL_ENDORSEMENT: { label: "Endorsement", cls: "b-muted" },
+  };
 
   const BUCKET_META = {
     ALL_CLEAN: { label: "🟢 All Clean", cls: "b-ok" },
@@ -519,6 +533,233 @@
     renderRowsTable();
   }
 
+  function populateWaveIndexOptions(totalWaves, preserveVal) {
+    const sel = document.getElementById("select-wave-index");
+    if (!sel) return;
+    const tw = Math.max(1, Number(totalWaves || 4));
+    const cur = Number(preserveVal || sel.value || 1);
+    sel.innerHTML = Array.from({ length: tw }, (_, i) => {
+      const idx = i + 1;
+      return `<option value="${idx}">Wave ${idx} of ${tw}</option>`;
+    }).join("");
+    sel.value = String(cur >= 1 && cur <= tw ? cur : 1);
+  }
+
+  function getFilteredPreflightRows() {
+    const rows = preflightData?.rows || [];
+    const q = preflightSearch.trim().toLowerCase();
+    return rows.filter((r) => {
+      if (preflightFilter === "SPECIAL") {
+        if (r.bucket !== "SPECIAL_CANCELLED" && r.bucket !== "SPECIAL_ENDORSEMENT") return false;
+      } else if (preflightFilter !== "ALL" && r.bucket !== preflightFilter) {
+        return false;
+      }
+      if (!q) return true;
+      const hay = `${r.uid} ${r.inward_date} ${r.client_name} ${r.policy_no} ${r.ins_com} ${r.sub_product} ${r.bucket}`.toLowerCase();
+      return hay.includes(q);
+    });
+  }
+
+  function renderPreflightDateChips() {
+    const box = document.getElementById("preflight-date-chips");
+    if (!box) return;
+    const avail = preflightData?.available_dates || [];
+    const excluded = new Set(preflightData?.excluded_dates || []);
+    if (avail.length === 0) {
+      box.innerHTML = `<span style="font-size:0.75rem; color:var(--muted);">No Excel dates loaded yet.</span>`;
+      return;
+    }
+    box.innerHTML = avail.map((d) => {
+      const isEx = excluded.has(d);
+      return `<button type="button" class="chip ${isEx ? "active" : ""}" data-pf-date="${escHtml(d)}" title="${isEx ? "Excluded — click to re-include" : "Click to exclude this date"}">${isEx ? "✕ " : ""}${escHtml(d)}</button>`;
+    }).join("");
+    box.querySelectorAll("[data-pf-date]").forEach((btn) => {
+      btn.onclick = async () => {
+        const dt = btn.dataset.pfDate;
+        const nextSet = new Set(preflightData?.excluded_dates || []);
+        if (nextSet.has(dt)) nextSet.delete(dt);
+        else nextSet.add(dt);
+        await savePreflightOverrides({ excluded_dates: Array.from(nextSet) }, `Updated excluded dates (${nextSet.size} excluded).`);
+      };
+    });
+  }
+
+  function renderPreflightChips() {
+    const box = document.getElementById("preflight-chips");
+    if (!box) return;
+    const bc = preflightData?.bucket_counts || {};
+    const total = preflightData?.total_union || 0;
+    const specialCnt = (bc.SPECIAL_CANCELLED || 0) + (bc.SPECIAL_ENDORSEMENT || 0);
+    const defs = [
+      ["ALL", `All (${total})`],
+      ["READY_4_OF_4", `4/4 Ready (${bc.READY_4_OF_4 || 0})`],
+      ["MISSING_GMAIL", `Missing Gmail (${bc.MISSING_GMAIL || 0})`],
+      ["MISSING_PORTAL", `Missing Portal (${bc.MISSING_PORTAL || 0})`],
+      ["PORTAL_ONLY", `Portal-Only (Nov Spillover) (${bc.PORTAL_ONLY || 0})`],
+      ["MISSING_PDF", `Missing PDF (${bc.MISSING_PDF || 0})`],
+      ["SPECIAL", `Cancelled / Endorsement (${specialCnt})`],
+    ];
+    box.innerHTML = defs.map(([key, label]) =>
+      `<button type="button" class="chip ${preflightFilter === key ? "active" : ""}" data-pf-filter="${escHtml(key)}">${escHtml(label)}</button>`
+    ).join("");
+    box.querySelectorAll("[data-pf-filter]").forEach((btn) => {
+      btn.onclick = () => {
+        preflightFilter = btn.dataset.pfFilter;
+        renderPreflightChips();
+        renderPreflightTable();
+      };
+    });
+  }
+
+  function _srcPill(label, ok) {
+    return `<span class="badge ${ok ? "b-ok" : "b-muted"}" style="font-size:0.68rem; padding:1px 6px;">${ok ? "✓" : "✕"} ${escHtml(label)}</span>`;
+  }
+
+  function renderPreflightTable() {
+    const tbody = document.getElementById("preflight-tbody");
+    if (!tbody) return;
+    if (!preflightData) {
+      tbody.innerHTML = `<tr><td colspan="6" class="empty" style="padding:14px;">Loading pre-flight alignment...</td></tr>`;
+      return;
+    }
+    const rows = getFilteredPreflightRows();
+    if (rows.length === 0) {
+      tbody.innerHTML = `<tr><td colspan="6" class="empty" style="padding:14px;">No rows match this pre-flight filter.</td></tr>`;
+      return;
+    }
+    tbody.innerHTML = rows.map((r) => {
+      const bm = PREFLIGHT_BUCKET_META[r.bucket] || { label: r.bucket, cls: "b-muted" };
+      const tags = [];
+      if (r.is_cancelled) tags.push(`<span class="badge b-muted" style="font-size:0.68rem;">₹0</span>`);
+      if (r.is_endorsement) tags.push(`<span class="badge b-muted" style="font-size:0.68rem;">Endt</span>`);
+      if (r.is_date_excluded) tags.push(`<span class="badge b-warn" style="font-size:0.68rem;">Date Excl</span>`);
+      const showMailEditor = !r.has_gmail || Boolean(r.manual_gmail_subject) || Boolean(r.skip_mail_check);
+      const mailCell = showMailEditor
+        ? `<div class="row" style="gap:4px; flex-wrap:nowrap;">
+             <input type="text" data-pf-subj="${escHtml(r.uid)}" value="${escHtml(r.manual_gmail_subject || "")}" placeholder="Manual Gmail subject..." style="min-width:150px; flex:1; font-size:0.74rem; padding:3px 6px;" />
+             <label style="font-size:0.72rem; color:var(--muted); white-space:nowrap; display:flex; align-items:center; gap:3px;">
+               <input type="checkbox" data-pf-skipmail="${escHtml(r.uid)}" ${r.skip_mail_check ? "checked" : ""} /> Skip Mail
+             </label>
+             <button type="button" class="btn btn-sm" data-pf-savemail="${escHtml(r.uid)}" style="padding:3px 8px; font-size:0.72rem;">Save</button>
+           </div>`
+        : `<span style="font-size:0.74rem; color:var(--muted);" title="${escHtml(r.gmail_subject || "")}">✓ Synced</span>`;
+      return `
+        <tr>
+          <td><input type="checkbox" data-pf-incl="${escHtml(r.uid)}" ${r.included ? "checked" : ""} aria-label="Include UID ${escHtml(r.uid)}" /></td>
+          <td><code>${escHtml(r.uid)}</code><div style="font-size:0.7rem;color:var(--muted);">${escHtml(r.inward_date || "-")}</div></td>
+          <td>
+            <div style="font-weight:700; font-size:0.8rem;">${escHtml(r.client_name || "-")}</div>
+            <div style="font-size:0.72rem; color:var(--muted);">${escHtml(r.ins_com || "-")}</div>
+          </td>
+          <td><div class="row" style="gap:3px; flex-wrap:wrap;">${_srcPill("PDF", r.has_pdf)}${_srcPill("XL", r.has_excel)}${_srcPill("Portal", r.has_portal)}${_srcPill("Mail", r.has_gmail)}</div></td>
+          <td><span class="badge ${bm.cls}">${escHtml(bm.label)}</span> ${tags.join(" ")}</td>
+          <td>${mailCell}</td>
+        </tr>`;
+    }).join("");
+
+    tbody.querySelectorAll("[data-pf-incl]").forEach((cb) => {
+      cb.onchange = async () => {
+        const uid = cb.dataset.pfIncl;
+        const patch = {};
+        patch[uid] = { included: cb.checked };
+        await savePreflightOverrides({ uid_overrides: patch }, `UID ${uid} ${cb.checked ? "included" : "excluded"}.`);
+      };
+    });
+    tbody.querySelectorAll("[data-pf-savemail]").forEach((btn) => {
+      btn.onclick = async () => {
+        const uid = btn.dataset.pfSavemail;
+        const inp = tbody.querySelector(`[data-pf-subj="${CSS.escape(uid)}"]`);
+        const skp = tbody.querySelector(`[data-pf-skipmail="${CSS.escape(uid)}"]`);
+        const patch = {};
+        patch[uid] = {
+          manual_gmail_subject: inp ? inp.value.trim() : "",
+          skip_mail_check: skp ? skp.checked : false,
+        };
+        await savePreflightOverrides({ uid_overrides: patch }, `Saved Gmail override for UID ${uid}.`);
+      };
+    });
+  }
+
+  function renderPreflight() {
+    const badge = document.getElementById("preflight-included-badge");
+    if (badge) {
+      badge.textContent = `Included: ${preflightData?.included_count || 0} / ${preflightData?.total_union || 0}`;
+    }
+    const dirInp = document.getElementById("input-local-pdf-dir");
+    const dirSt = document.getElementById("local-pdf-dir-status");
+    if (dirInp && preflightData && document.activeElement !== dirInp) {
+      dirInp.value = preflightData.local_pdf_dir || "";
+    }
+    if (dirSt && preflightData) {
+      dirSt.textContent = preflightData.local_pdf_dir
+        ? `Local PDF folder: ${preflightData.local_pdf_dir}`
+        : "Local PDF folder: not configured (using vault/benchmark cache).";
+    }
+    const packEl = document.getElementById("cloud-pack-path");
+    if (packEl && preflightData) packEl.textContent = preflightData.cloud_pack_dir || "-";
+    const driveInp = document.getElementById("input-drive-url");
+    if (driveInp && preflightData && !driveInp.value && preflightData.drive_url) {
+      driveInp.value = preflightData.drive_url;
+    }
+    const twSel = document.getElementById("select-total-waves");
+    if (twSel && preflightData?.total_waves) {
+      const sv = String(preflightData.total_waves);
+      if (Array.from(twSel.options).some((o) => o.value === sv)) twSel.value = sv;
+      populateWaveIndexOptions(preflightData.total_waves);
+    }
+    renderPreflightDateChips();
+    renderPreflightChips();
+    renderPreflightTable();
+  }
+
+  async function loadPreflight(runId, opts = {}) {
+    if (!runId) return;
+    try {
+      preflightData = await apiJson(`/api/ai-audit/run/${encodeURIComponent(runId)}/preflight`);
+      renderPreflight();
+    } catch (err) {
+      if (!opts.silent) showBanner(`Pre-flight scan failed: ${err.message}`, true);
+    }
+  }
+
+  async function savePreflightOverrides(payload, okMsg) {
+    if (!currentRunId) return;
+    try {
+      preflightData = await apiJson(`/api/ai-audit/run/${encodeURIComponent(currentRunId)}/preflight/overrides`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      renderPreflight();
+      if (okMsg) showBanner(okMsg);
+    } catch (err) {
+      showBanner(`Could not save override: ${err.message}`, true);
+    }
+  }
+
+  async function requestCloudWavePrompt(download = false) {
+    const driveUrl = (document.getElementById("input-drive-url")?.value || "").trim();
+    const totalWaves = Number(document.getElementById("select-total-waves")?.value || 4);
+    const waveIndex = Number(document.getElementById("select-wave-index")?.value || 1);
+    const url = `/api/ai-audit/run/${encodeURIComponent(currentRunId)}/cloud-wave-prompt`;
+    const body = JSON.stringify({ drive_url: driveUrl, total_waves: totalWaves, wave_index: waveIndex, download });
+    if (download) {
+      const resp = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body });
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      const blob = await resp.blob();
+      const dlUrl = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = dlUrl;
+      a.download = `CLOUD_WAVE_${waveIndex}_OF_${totalWaves}_${currentRunId}.md`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(dlUrl), 1000);
+      return null;
+    }
+    return apiJson(url, { method: "POST", headers: { "Content-Type": "application/json" }, body });
+  }
+
   async function loadRunStatus(runId, opts = {}) {
     if (!runId) return;
     currentRunId = runId;
@@ -530,6 +771,9 @@
         if (Array.from(sel.options).some((o) => o.value === strVal)) sel.value = strVal;
       }
       renderStatus();
+      if (!opts.silent) {
+        await loadPreflight(runId, { silent: true });
+      }
     } catch (err) {
       if (!opts.silent) showBanner(`Failed to load run status: ${err.message}`, true);
     }
@@ -568,6 +812,93 @@
     } catch {}
     applyLiveSyncUi();
     startLiveSyncLoop();
+
+    document.getElementById("btn-save-pdf-dir")?.addEventListener("click", async () => {
+      const folder = (document.getElementById("input-local-pdf-dir")?.value || "").trim();
+      try {
+        const res = await apiJson(`/api/ai-audit/run/${encodeURIComponent(currentRunId)}/pdf-folder`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ local_pdf_dir: folder }),
+        });
+        showBanner(folder
+          ? `Scanned folder: ${res.pdfs_indexed} PDF(s) indexed, ${res.matched_excel_uids}/${res.total_excel_uids} Excel UIDs matched.`
+          : "Cleared local PDF folder — reverted to vault/benchmark cache.");
+        await loadRunStatus(currentRunId);
+      } catch (err) {
+        showBanner(`Could not save folder: ${err.message}`, true);
+      }
+    });
+    document.getElementById("btn-refresh-preflight")?.addEventListener("click", async () => {
+      await loadPreflight(currentRunId);
+      showBanner("Pre-flight 4-source alignment refreshed.");
+    });
+    document.getElementById("preflight-search")?.addEventListener("input", (e) => {
+      preflightSearch = e.target.value || "";
+      renderPreflightTable();
+    });
+    document.getElementById("btn-preflight-include-bucket")?.addEventListener("click", async () => {
+      const vis = getFilteredPreflightRows();
+      if (!vis.length) return;
+      const patch = {};
+      vis.forEach((r) => { patch[r.uid] = { included: true }; });
+      await savePreflightOverrides({ uid_overrides: patch }, `Included ${vis.length} visible row(s).`);
+    });
+    document.getElementById("btn-preflight-exclude-bucket")?.addEventListener("click", async () => {
+      const vis = getFilteredPreflightRows();
+      if (!vis.length) return;
+      const patch = {};
+      vis.forEach((r) => { patch[r.uid] = { included: false }; });
+      await savePreflightOverrides({ uid_overrides: patch }, `Excluded ${vis.length} visible row(s).`);
+    });
+    document.getElementById("btn-copy-pack-path")?.addEventListener("click", async () => {
+      const p = (document.getElementById("cloud-pack-path")?.textContent || "").trim();
+      if (!p || p === "-") return;
+      try {
+        await copyText(p);
+        showBanner("Copied cloud_audit_pack/ folder path! Upload this folder to Google Drive.");
+      } catch (err) {
+        showBanner(`Could not copy path: ${err.message}`, true);
+      }
+    });
+    document.getElementById("select-total-waves")?.addEventListener("change", (e) => {
+      populateWaveIndexOptions(Number(e.target.value || 4));
+    });
+    document.getElementById("btn-copy-cloud-prompt")?.addEventListener("click", async () => {
+      try {
+        const res = await requestCloudWavePrompt(false);
+        await copyText(res.prompt_text || "");
+        showBanner(`Copied Wave ${res.wave_index}/${res.total_waves} (${res.batch_range}, ${res.policy_count} policies)!`);
+      } catch (err) {
+        showBanner(`Could not copy Wave prompt: ${err.message}`, true);
+      }
+    });
+    document.getElementById("btn-preview-cloud-prompt")?.addEventListener("click", async () => {
+      const pre = document.getElementById("cloud-prompt-pre");
+      if (!pre) return;
+      cloudPreviewOpen = !cloudPreviewOpen;
+      if (!cloudPreviewOpen) {
+        pre.classList.remove("show");
+        return;
+      }
+      try {
+        const res = await requestCloudWavePrompt(false);
+        pre.textContent = res.prompt_text || "";
+        pre.classList.add("show");
+      } catch (err) {
+        cloudPreviewOpen = false;
+        showBanner(`Could not preview Wave prompt: ${err.message}`, true);
+      }
+    });
+    document.getElementById("btn-download-cloud-prompt")?.addEventListener("click", async () => {
+      try {
+        await requestCloudWavePrompt(true);
+        showBanner("Downloaded Cloud Wave Prompt (.md).");
+      } catch (err) {
+        showBanner(`Download failed: ${err.message}`, true);
+      }
+    });
+    populateWaveIndexOptions(4, 1);
 
     document.getElementById("btn-live-sync")?.addEventListener("click", () => {
       liveSyncEnabled = !liveSyncEnabled;
