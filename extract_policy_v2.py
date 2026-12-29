@@ -1456,6 +1456,12 @@ def get_vehicle(text, company, pages=None):
             if make.upper() == 'HERO' and re.search(r'MOTOCORP\s*/', text_clean, re.IGNORECASE):
                 make = 'HERO MOTOCORP'
             model = re.sub(r'\s*DATE\s+OF\s+REGISTRATION.*$', '', m_t.group(2), flags=re.I | re.S).strip()
+            if re.search(r'hypothecation|hire\s+purchase|lease\s+with', model, re.IGNORECASE):
+                m_t_nxt = re.search(r'MOTOCORP\s*/\s*([A-Z0-9][A-Z0-9 \t\-]{1,25}?)\s*/', text_clean, re.IGNORECASE)
+                if not m_t_nxt:
+                    m_t_nxt = re.search(r'Vehicle\s+Details:\s*HERO\s+MOTOCORP\s+([A-Z0-9]+)', text_clean, re.IGNORECASE)
+                if m_t_nxt:
+                    model = m_t_nxt.group(1).strip().upper()
             if model.upper() == 'I20': model = 'I 20'
 
         m_cc = re.search(r'CC\s*/\s*KW\s+(\d{2,4})', text_clean, re.IGNORECASE)
@@ -2460,9 +2466,9 @@ def get_vehicle(text, company, pages=None):
             model = re.sub(r'\s+[A-Z]\s*&\s*$|\s*&\s*$', '', model).strip() or PENDING
         if 'bajaj' in comp_lower and re.fullmatch(r'AC\s*NCB', model.strip(), flags=re.IGNORECASE):
             model = PENDING
-        if 'bajaj' in comp_lower and model == PENDING:
+        if 'bajaj' in comp_lower and (model == PENDING or re.fullmatch(r'AC\s*NCB', str(model).strip(), flags=re.IGNORECASE)):
             m_bj_wrap = re.search(
-                r'\b(?:HONDA|HERO|TVS|SUZUKI|YAMAHA|BAJAJ|ROYAL\s+ENFIELD)\s*-\s*([A-Z]{2,8})-\s*\n(?:[^\n]*\n){0,2}[ \t]*(?:\d{4,6}[ \t]+)?([A-Z]{2,12})\b',
+                r'\b(?:HONDA|HERO|TVS|SUZUKI|YAMAHA|BAJAJ|ROYAL\s+ENFIELD)\s*-\s*([A-Z]{2,8})-\s*\n(?:[^\n]*\n){0,2}?[ \t]*(?:\d{4,6}[ \t]+)?([A-Z]{2,12})\b',
                 text, re.IGNORECASE
             )
             if m_bj_wrap:
@@ -2492,6 +2498,15 @@ def get_vehicle(text, company, pages=None):
         _bj_chk = re.sub(r'CNG\s*/\s*(?:LPG|PNG)\s+(?:Unit|Kit)|Electrical\s*/\s*Elec\-?|Non[\s\-]*electrical', '', f"{model} {text[:2500]}", flags=re.IGNORECASE)
         if not re.search(r'\b(?:EV|BATTERY|KWH|CNG|LPG|DIESEL|CHETAK|OLA|ATHER|IQUBE)\b|electric\s+vehicle|Fuel\s*(?:Type|Used)\s*:?\s*Electric', _bj_chk, re.IGNORECASE):
             fuel = 'Petrol'
+
+    # Safety guard: Bajaj 2W wrap recovery before return (13184: ACNCB -> ACTIVA)
+    if 'bajaj' in comp_lower and (model == PENDING or re.fullmatch(r'AC\s*NCB', str(model).strip(), flags=re.IGNORECASE)):
+        m_bj_wrap = re.search(
+            r'\b(?:HONDA|HERO|TVS|SUZUKI|YAMAHA|BAJAJ|ROYAL\s+ENFIELD)\s*-\s*([A-Z]{2,8})-\s*\n(?:[^\n]*\n){0,2}?[ \t]*(?:\d{4,6}[ \t]+)?([A-Z]{2,12})\b',
+            text, re.IGNORECASE
+        )
+        if m_bj_wrap:
+            model = (m_bj_wrap.group(1) + m_bj_wrap.group(2)).upper()
 
     return make, model, fuel, cc, mfg
 
@@ -2787,6 +2802,20 @@ def get_engine_chassis(text, company, pages=None):
             val = m_c.group(1).strip()
             if _is_valid_engine_or_chassis(val):
                 chassis = val.upper()
+
+    # Kotak Motor: summary box on last page (splits Engine/Chassis with 1 space, columns with 2+ spaces)
+    if 'kotak' in comp_low and (engine == PENDING or chassis == PENDING):
+        m_kt = re.search(
+            r'Year\s+of\s+Manufacture[^\n]*Engine\s+Number[ \t]+Chassis\s+Number[^\n]*\n(?:[^\n]*\n){0,2}[ \t]*\d{4}[ \t]{2,}[\d,]+[ \t]{2,}([A-Z0-9]+(?:[ \t][A-Z0-9]+)?)[ \t]{2,}([A-Z0-9]+(?:[ \t][A-Z0-9]+)?)',
+            text, re.IGNORECASE
+        )
+        if m_kt:
+            _ke = re.sub(r'\s+', '', m_kt.group(1)).upper()
+            _kc = re.sub(r'\s+', '', m_kt.group(2)).upper()
+            if engine == PENDING and _is_valid_engine_or_chassis(_ke):
+                engine = _ke
+            if chassis == PENDING and _is_valid_engine_or_chassis(_kc):
+                chassis = _kc
 
     # Kotak Motor: labeled Engine/Chassis table row (avoids "Special"/"conditions" & masked "AXXXXXXXXXXXXXXX8")
     if 'kotak' in comp_low:
@@ -4931,7 +4960,7 @@ def get_intermediary(text, company):
             if cand: return cand
     if 'cholamandalam' in comp_lower:
         m_ch_ag = re.search(
-            r'(?:Intermediary|Agent)\s+Name\s*:?[ \t]+([A-Z][A-Za-z\.]+(?:[ \t]+[A-Z][A-Za-z\.]+){1,5})(?:[ \t]*\n[ \t]*([A-Z][A-Za-z\.]{2,25})(?=[ \t]{2,}|[ \t]*[-–]|\n|$))?',
+            r'(?:Intermediary|Agent)\s+Name\s*:?[ \t]+([A-Z][A-Za-z\.]+(?:[ \t]+[A-Z][A-Za-z\.]+){1,5})(?:[ \t]*\n(?:[^\n]*\n){0,1}[ \t]*([A-Z][A-Za-z\.]{3,25})(?=[ \t]{2,}|[ \t]*[-–]|\n|$))?',
             text, re.IGNORECASE
         )
         if m_ch_ag:
