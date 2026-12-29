@@ -1297,7 +1297,7 @@ def get_vehicle(text, company, pages=None):
                     md_m = re.sub(r'\s+', ' ', tbl_mot.get("Model", "")).strip()
                     cc_m = re.search(r'\b(\d{2,4})\b', tbl_mot.get("CC/KW", "") or tbl_mot.get("city", "") or tbl_mot.get("CC", ""))
                     yr_m = re.search(r'\b(19\d{2}|20\d{2})\b', tbl_mot.get("Manufacture Capacity", "") or tbl_mot.get("Mfg Year", ""))
-                    if mk_m and make == PENDING: make = mk_m
+                    if mk_m and make == PENDING and mk_m.upper() not in ('CAST', 'DISC', 'DRUM', 'BRAKE'): make = mk_m
                     if md_m and model == PENDING: model = md_m
                     if cc_m and cc == PENDING: cc = cc_m.group(1)
                     if yr_m and mfg == PENDING: mfg = yr_m.group(1)
@@ -1307,7 +1307,9 @@ def get_vehicle(text, company, pages=None):
                 for k, v in tbl.items():
                     kl = k.lower()
                     if "make" in kl and v:
-                        make = v.strip()
+                        _mk_cand = v.strip()
+                        if _mk_cand.upper() not in ('CAST', 'DISC', 'DRUM', 'BRAKE'):
+                            make = _mk_cand
                     elif "model" in kl and "sub" not in kl and v:
                         model = v.strip()
                     elif "cc" in kl and v:
@@ -2052,15 +2054,19 @@ def get_vehicle(text, company, pages=None):
         if m_table:
             cc = cc if cc != PENDING else m_table.group(1)
             mfg = mfg if mfg != PENDING else m_table.group(2)
+        if mfg == PENDING:
+            m_ic_rd = re.search(r'Vehicle\s+Registration\s+Date\s+[A-Za-z]+\s+\d{1,2},\s*(19\d{2}|20\d{2})\b', text, re.IGNORECASE)
+            if m_ic_rd:
+                mfg = m_ic_rd.group(1)
 
-        # ICICI Fuel logic (including Bi-fuel Kit CNG)
+        # ICICI Fuel logic (including Bi-fuel Kit CNG & EV 2W like OLA ELECTRIC / CHETAK)
         if fuel == BLANK or fuel == 'CNG':
-            if re.search(r'\b(?:diesel|tdci|crdi|tdi|ddi|ddis|cdi|hdi|jtd)\b', model, re.IGNORECASE) or ' d ' in model.lower() or model.endswith(' D'):
+            if re.search(r'\b(?:electric|ev|chetak|ola|ather|iqube)\b', f"{make} {model}", re.IGNORECASE):
+                fuel = 'Electric'
+            elif re.search(r'\b(?:diesel|tdci|crdi|tdi|ddi|ddis|cdi|hdi|jtd)\b', model, re.IGNORECASE) or ' d ' in model.lower() or model.endswith(' D'):
                 fuel = 'Diesel'
             elif 'cng' in model.lower() or re.search(r'bi[\-\s]*fuel\s+kit[^\n]{0,40}\bcng\b', text, re.IGNORECASE):
                 fuel = 'CNG'
-            elif ' electric' in model.lower() or ' ev' in model.lower():
-                fuel = 'Electric'
             else:
                 fuel = 'Petrol'
 
@@ -2509,6 +2515,15 @@ def get_vehicle(text, company, pages=None):
         if not re.search(r'\b(?:EV|BATTERY|KWH|CNG|LPG|DIESEL|CHETAK|OLA|ATHER|IQUBE)\b|electric\s+vehicle|Fuel\s*(?:Type|Used)\s*:?\s*Electric', _bj_chk, re.IGNORECASE):
             fuel = 'Petrol'
 
+    # Bajaj 2W/4W row when Make captured subtype junk like "CAST" (13312)
+    if 'bajaj' in comp_lower and (make == PENDING or make.strip().upper() in ('CAST', 'DISC', 'DRUM', 'BRAKE')):
+        m_bj_mk_row = re.search(
+            r'\b[A-Z]{2}-\d{2}-[A-Z]{1,3}-\d{4}[ \t]+(?:[A-Z]{3}/\d{4}[ \t]+)?(HERO\s+HONDA|HERO\s+MOTOCORP|HONDA|HERO|TVS|SUZUKI|YAMAHA|BAJAJ|ROYAL\s+ENFIELD|MARUTI\s+SUZUKI|MARUTI|HYUNDAI|TATA(?:\s+MOTORS)?|MAHINDRA|KIA(?:\s+MOTORS)?)\b',
+            text, re.IGNORECASE
+        )
+        if m_bj_mk_row:
+            make = re.sub(r'\s+', ' ', m_bj_mk_row.group(1)).strip().upper()
+
     # Safety guard: Bajaj 2W wrap recovery before return (13184: ACNCB -> ACTIVA)
     if 'bajaj' in comp_lower and (model == PENDING or re.fullmatch(r'AC\s*NCB', str(model).strip(), flags=re.IGNORECASE)):
         m_bj_wrap = re.search(
@@ -2683,6 +2698,11 @@ def get_ncb(text, company="", pages=None):
     m = re.search(r'No\s*Claim\s*Bonus\s*Discount\s*\(\s*(\d{1,2})\s*%?\s*\)', text, re.IGNORECASE)
     if m: return m.group(1)
 
+    # Liberty: "Are you entitled for No Claim Bonus on Renewal ? o Yes þ No" overrides expiring-policy NCB (13439)
+    if 'liberty' in comp_low:
+        if re.search(r'entitled\s+for\s+No\s+Claim\s+Bonus\s+on\s+Renewal\s*\?\s*o\s*Yes\s+[þ☑✓✔]\s*No', text, re.IGNORECASE):
+            return '0'
+
     # Liberty: "No claim bonus 20%"
     m = re.search(r'\bNo\s+claim\s+bonus\s+(\d{1,2})\s*%', text, re.IGNORECASE)
     if m: return m.group(1)
@@ -2795,13 +2815,13 @@ def get_engine_chassis(text, company, pages=None):
 
         m_e = re.search(r'Engine\s*No\.?\s*/\s*Motor\s*No\.?\s*\(\s*For\s+([A-Z0-9*]{5,25})\b', clean_text, re.IGNORECASE)
         if not m_e:
-            m_e = re.search(r'Engine\s*(?:Number|No\.?)\s*(?:/\s*Motor\s*No\.?)?\s*[:\-]?\s*([A-Z0-9*]{5,25})\b', clean_text, re.IGNORECASE)
+            m_e = re.search(r'Engine\s*(?:Number|No\.?)\s*(?:/\s*Motor\s*No\.?)?\s*[:\-]?\s*([A-Z0-9*\-]{5,25})\b', clean_text, re.IGNORECASE)
         if not m_e:
-            m_e = re.search(r'Engine\s*(?:Number|No\.?)[^\n]{0,40}?\s+([A-Z0-9*]{5,25})\b', clean_text, re.IGNORECASE)
+            m_e = re.search(r'Engine\s*(?:Number|No\.?)\s*/\s*([A-Z0-9*\-]{5,25})\b', clean_text, re.IGNORECASE)
         if not m_e:
-            m_e = re.search(r'Engine\s*(?:Number|No\.?)\s*/\s*([A-Z0-9*]{5,25})\b', clean_text, re.IGNORECASE)
+            m_e = re.search(r'Engine\s*(?:Number|No\.?)[^\n]{0,40}?\s+([A-Z0-9*\-]{5,25})\b', clean_text, re.IGNORECASE)
         if not m_e:
-            m_e = re.search(r'Engine/\s*Motor\s*Number:\s*([A-Z0-9*]{5,25})\b', clean_text, re.IGNORECASE)
+            m_e = re.search(r'Engine/\s*Motor\s*Number:\s*([A-Z0-9*\-]{5,25})\b', clean_text, re.IGNORECASE)
         if m_e:
             val = m_e.group(1).strip()
             if _is_valid_engine_or_chassis(val):
@@ -2858,6 +2878,30 @@ def get_engine_chassis(text, company, pages=None):
             m_bj_eng_row = re.search(r'\b[A-Z]{2}\d{2}[A-Z]{1,3}\d{4}\s+[A-Z0-9\-]+\s+([A-Z0-9]{8,18})\b', text)
             if m_bj_eng_row and _is_valid_engine_or_chassis(m_bj_eng_row.group(1)):
                 engine = m_bj_eng_row.group(1).strip().upper()
+        # Bajaj CV: "GJ38-BAVLA   3   MAT505560K8F13370 4SPCR11FPY627266   DIESEL(D)" (13443)
+        if engine == PENDING:
+            m_bj_cv_ec = re.search(r'\b([A-HJ-NPR-Z0-9]{17})\s+([A-Z0-9]{8,20})\s+(?:DIESEL|PETROL|CNG|LPG|ELECTRIC)', text, re.IGNORECASE)
+            if m_bj_cv_ec and _is_valid_engine_or_chassis(m_bj_cv_ec.group(2)):
+                engine = m_bj_cv_ec.group(2).strip().upper()
+                if chassis == PENDING and _is_valid_engine_or_chassis(m_bj_cv_ec.group(1)):
+                    chassis = m_bj_cv_ec.group(1).strip().upper()
+
+    # Universal Sompo CV wrapped table: "122L63918438   30858   SIGNA 3523 TK   2022" (13433)
+    if 'universal sompo' in comp_low and engine == PENDING:
+        m_us_eng = re.search(r'REGISTRATION\s+ENGINE\s+CHASSIS[\s\S]{0,600}?\n[ \t]*([A-Z0-9]{8,18})\s+\d{4,6}\s+[A-Z]', text, re.IGNORECASE)
+        if m_us_eng and _is_valid_engine_or_chassis(m_us_eng.group(1)):
+            engine = m_us_eng.group(1).strip().upper()
+
+    # Go Digit: watermark-tolerant Engine No ("Engine No. R E20ARH60459", "Engine No. A AM1LSD013906") & wrapped Chassis ("MBHCZCB3SMM92488 20\nEngine No. ...")
+    if 'digit' in comp_low:
+        if engine == PENDING:
+            m_dg_eng_wm = re.search(r'Engine\s*No\.?\s+[A-Z]\s+([A-Z0-9]{7,25})\b', text)
+            if m_dg_eng_wm and _is_valid_engine_or_chassis(m_dg_eng_wm.group(1)):
+                engine = m_dg_eng_wm.group(1).strip().upper()
+        if chassis == PENDING:
+            m_dg_ch_wrap = re.search(r'\b([A-HJ-NPR-Z0-9]{15,17})\s+\d{1,3}\s*\n\s*Engine\s*No\.', text)
+            if m_dg_ch_wrap and _is_valid_engine_or_chassis(m_dg_ch_wrap.group(1)):
+                chassis = m_dg_ch_wrap.group(1).strip().upper()
 
     # Go Digit: "Engine No.                 K15BN1075751                           Chassis No.          MA3BNC32SKG168990"
     if engine == PENDING:
@@ -3019,6 +3063,14 @@ def get_idv(text, company):
         m_rs_idv = re.search(r'Total\s+IDV\s*\(Rs\.?\)\s*:\s*([\d,]+)', text, re.IGNORECASE)
         if m_rs_idv:
             v = clean_amount(m_rs_idv.group(1))
+            if v and int(v) > 1000:
+                return v
+
+    # Bajaj: IDV data row with 3 zeros ("37818   0   0   0   37,818.00" — 13422, before Taxi Benefits Rs. 1500!)
+    if 'bajaj' in comp_lower:
+        m_bj_idv3 = re.search(r'\b([\d,]{4,}(?:\.\d{2})?)\s+0\s+0\s+0\s+([\d,]{4,}(?:\.\d{2})?)\b', text)
+        if m_bj_idv3:
+            v = clean_amount(m_bj_idv3.group(2))
             if v and int(v) > 1000:
                 return v
 
@@ -5470,8 +5522,6 @@ def extract_all(pdf_path):
 
     # Reconcile OD, TP, Net, Gross premiums (Health defaults to 0% GST -> net = gross = comm_pre)
     prems = reconcile_premiums(sub_prod, prod, prems, text=text)
-    if (sub_prod or '').lower() == 'motor - pa' and not prems.get('od') and prems.get('net') and 'bajaj' in (company or '').lower():
-        prems['od'] = prems['net']
     if od_tp_saod_conflict:
         sub_prod = PENDING
     if 'sa tp' in (sub_prod or '').lower():
