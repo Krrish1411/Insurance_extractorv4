@@ -2,6 +2,11 @@
 
 *(Keep only the latest 10 entries; newest at top.)*
 
+## 2026-12-29 (25) — P10.7 Precision Fixes: 7 Verified PDF Fixes + Regression Suite `[13/13]`
+- **Financial & COMM PRE (`extract_policy_v2.py`):** Added Tata AIG 6-part `Vehicle Inspection Charges` / `Total Others Premium (F)` to OD (`13503` → `3987`) and excluded positive Terrorism Premium from SME Fire/Dwelling `COMM PRE.` (`13147` `948`, `13372` `3138`, `13316` `1484`, `13719` `26573`).
+- **Vehicle Details (`extract_policy_v2.py`):** Preserved explicit `HERO HONDA` (`13337`) while bare `HERO` → `HERO MOTOCORP`, excluded doc title words + added 2–3 line wrapped Bajaj 2W `HONDA`/`ACTIVA` match (`13113`), added HDFC multiline `Cubic Capacity ... \n ... Seats` (`13126`), added Go Digit wrapped `Year of Regn./ ... 2018/--` (`13177`), and scanned after `&` for Shri Ram `SFC 407` (`13509`).
+- **Tests (`test_accuracy.py`):** Added `test_p10_7_precision_fixes()` (`[13/13]`) covering all 7 fixes (13/13 suites passed).
+
 ## 2026-12-29 (24) — P10.6 Micro-Fix: Bajaj 2W-Only Guard (`13621`) & Tata AIG Floater Max Age (`13306`)
 - **Bajaj Non-EV Guard (`extract_policy_v2.py`):** Scoped the 50–500 CC Petrol guard to Bajaj 2W policies only (`two[\s\-]*wheeler|\b2w\b|scooter|motor[\s\-]*cycle`), so `13621` (BMW I7 400 kW) stays `Electric` while `13113` (`TWO-WHEELER`, Activa 109 CC) stays `Petrol`.
 - **Tata AIG Health Age (`extract_policy_v2.py`):** Changed Health Card and `Insured Persons Details` lookups from first match to `max()` across the section (up to `Nominee Details` / `Agent/Intermediary`), fixing `13306` Floater (`40` instead of Daughter `10`) while preserving `13651` (`26`).
@@ -42,6 +47,3 @@
 ## 2026-12-28 (16) — Phase 04 (Wave A Finale): Oriental & Chola + Push #1
 - **Policy Numbers (`extract_policy_v2.py`):** Added Oriental (`Policy No. : ...`) and Cholamandalam (`Policy/Certificate Number: ...`) matches in `get_policy_no()` before the generic fallback.
 - **Oriental Health Premium (`extract_policy_v2.py`):** Added `Gross Premium : ...` fallback in `get_premiums()` setting `net` and `gross` when `net` is blank.
-
-## 2026-12-28 (15) — Phase 03 (Wave A): Zuno `SmartDrive` TP & Net
-- **Zuno `SmartDrive` Labels (`extract_policy_v2.py`):** Added `TOTAL SECTION I, II AND III PREMIUM` (`tp`) and `TOTAL PREMIUM (SECTION I + II + III + IV)` (`net`) inside the Zuno `get_premiums()` loop.
