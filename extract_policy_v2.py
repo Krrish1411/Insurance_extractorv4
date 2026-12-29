@@ -1747,7 +1747,8 @@ def get_vehicle(text, company, pages=None):
             if make == PENDING:
                 make = sr_mk
             if model == PENDING:
-                m_l2_num = re.search(r'\b(407|\d{3,4})(?=/|\s|$)', sr_l2)
+                sr_l2_after_amp = sr_l2.split('&')[-1] if '&' in sr_l2 else sr_l2
+                m_l2_num = re.search(r'\b(\d{3,4})/\d{1,2}\b', sr_l2_after_amp) or re.search(r'\b(407|\d{3,4})(?=/|\s|$)', sr_l2_after_amp)
                 if sr_l1.startswith('SFC') and m_l2_num:
                     model = f"SFC {m_l2_num.group(1)}"
                 elif not sr_l1 or re.match(r'^(?:DELIVERY\s+VAN|VAN|OPEN|CLOSED|BODY|PICK\s*UP)\b', sr_l1):
@@ -1938,11 +1939,16 @@ def get_vehicle(text, company, pages=None):
             if not m:
                 m = re.search(r'Month\s*/\s*Year\s+of\s+Registration\s+(?:\d{1,2}[/\-])?(20\d{2}|19[5-9]\d)\b', text, re.IGNORECASE)
             if not m:
+                m = re.search(
+                    r'Year\s+of\s+Regn\.?\s*/\s*(20\d{2}|19[5-9]\d)(?:/--|\b)|Year\s+of\s+Regn\.?\s*/[^\n]*\n[^\n]*?\b(20\d{2}|19[5-9]\d)/--',
+                    text, re.IGNORECASE
+                )
+            if not m:
                 m = re.search(r'\bManufacturing\s+(20\d{2}|19[5-9]\d)(?:/--|\b)', text, re.IGNORECASE)
             if not m:
                 m = re.search(r'(?:Year\s+of\s+Regn|Regn/Year\s+of|Regn\./?|Mfg\.?)\s*.*?(20\d{2}|19[5-9]\d)', text, re.IGNORECASE)
             if m:
-                mfg = m.group(1)
+                mfg = m.group(1) or (m.group(2) if m.lastindex and m.lastindex >= 2 else None) or PENDING
 
     # ── ICICI ─────────────────────────────────────────────────────────────
     if 'icici' in comp_lower or (not comp_lower and ('3005/' in text.lower() or '3001/' in text.lower() or '3003/' in text.lower())):
@@ -2112,9 +2118,23 @@ def get_vehicle(text, company, pages=None):
             g1 = m_cert.group(1).strip()
             g2 = m_cert.group(2).strip()
             g1 = re.sub(r'^\d+\s*', '', g1).strip()
-            if g1 not in ('BAJAJ', 'TATA', 'GENERAL', 'INSURANCE', 'LIMITED', 'INDIA', 'GUJARAT'):
+            if g1 not in ('BAJAJ', 'TATA', 'GENERAL', 'INSURANCE', 'LIMITED', 'INDIA', 'GUJARAT',
+                          'TWO', 'FOUR', 'PRIVATE', 'COMMERCIAL', 'POLICY', 'SCHEDULE'):
                 make = g1
                 model = g2
+
+        # 1b. Wrapped Bajaj 2W table: "ME4JC446EA82 HONDA-AC- STD(109\n[optional row]\n42864 TIVA CC)" (13113)
+        if make == PENDING or model == PENDING:
+            m_wrap = re.search(
+                r'\b(HONDA|TVS|BAJAJ|HERO|SUZUKI|YAMAHA|MARUTI|HYUNDAI|MAHINDRA)\s*-\s*([A-Z0-9]{2,12})-\s*[^\n]*\n(?:[^\n]*\n){0,1}\s*(?:\d+\s+)?([A-Z0-9]{2,12})\b',
+                text_clean,
+                re.IGNORECASE,
+            )
+            if m_wrap:
+                if make == PENDING:
+                    make = m_wrap.group(1).upper()
+                if model == PENDING:
+                    model = (m_wrap.group(2) + m_wrap.group(3)).upper()
 
         # 2. Transcript single line format 'JUL/2024 HONDA ACTIVA 6G DLX 110 Petrol 2024' (word boundary stops "2010\nElectrical"!)
         m_trans = re.search(r'(?:[A-Z]+/\d{4}\s+)?(?:[A-Z]{2}[-\s]?\d{2}[-\s]?[A-Z]{1,3}[-\s]?\d{4}\s+)?(?:[A-Z]+/\d{4}\s+)?([A-Z0-9\s\-]{4,50}?)\s+(?:\(\d+\s*CC\)\s+)?(\d{2,4})\s+(?:0\s+)?(PETROL\(P\)|PETROL|DIESEL|ELECTRIC|CNG|LPG)\b', text_clean, re.IGNORECASE)
@@ -2318,9 +2338,11 @@ def get_vehicle(text, company, pages=None):
             cc = m_bj_row.group(1)
             mfg = m_bj_row.group(2)
 
-    # HDFC Ergo: "Cubic Capacity 1482 Seats 6" (13126)
+    # HDFC Ergo: "Cubic Capacity 1482 Seats 6" or wrapped next-line "Cubic Capacity ...\n... 1482 Seats 6" (13126)
     if 'hdfc' in comp_lower and cc == PENDING:
         m_hd_cc = re.search(r'Cubic\s+Capacity\s+(\d{2,5})\b', text, re.IGNORECASE)
+        if not m_hd_cc:
+            m_hd_cc = re.search(r'Cubic\s+Capacity[^\n]*\n[^\n]*?\b(\d{2,5})\s+Seats\b', text, re.IGNORECASE)
         if m_hd_cc:
             cc = m_hd_cc.group(1)
 
@@ -2348,6 +2370,8 @@ def get_vehicle(text, company, pages=None):
         if re.match(r'^M\s*&\s*M$', make_u.strip()):
             make = "MAHINDRA"
         elif re.search(r'\bHERO\s+(?:[A-Z]\s+)?HONDA(?:\s+[A-Z])?\b', make_u):
+            make = "HERO HONDA"
+        elif make_u.strip() == "HERO":
             make = "HERO MOTOCORP"
         elif re.match(r'^HONDA\s+MOTORCYCLE\b', make_u):
             make = "HONDA"
@@ -3897,6 +3921,16 @@ def get_premiums(text, company, pages=None, col_text=""):
                         new_tp = tp_i + round(oth_d)
                         r['tp'] = str(new_tp)
                         r['od'] = str(net_i - new_tp)
+                    else:
+                        # 6-part Tata AIG format: Vehicle Inspection Charges / Total Others Premium (F) belongs in OD (13503)
+                        m_insp = re.search(
+                            r'(?:Vehicle\s+Inspection\s+Charges|Total\s+Others\s+Premium\s*\(?F\)?)[^\d\n]{0,20}([\d,]+\.?\d*)',
+                            t_clean,
+                            re.IGNORECASE,
+                        )
+                        insp_f = float(m_insp.group(1).replace(',', '')) if m_insp else 0.0
+                        if insp_f > 0 and abs((od_i + round(insp_f) + tp_i) - net_i) <= 5:
+                            r['od'] = str(net_i - tp_i)
             except Exception:
                 pass
 
@@ -5097,6 +5131,32 @@ def extract_all(pdf_path):
         if 'digit' in (company or '').lower():
             sum_idv = BLANK
     comm_pre, comm_rule = compute_comm_pre(sub_prod, prod, prems['od'], prems['tp'], prems['net'], company)
+
+    # SME Fire / Dwelling: Terrorism Premium is non-commissionable -> COMM PRE. = Fire Premium excluding Terrorism
+    if prod == 'SME' and any(k in (sub_prod or '').lower() for k in ('fire', 'dwelling')):
+        _ex_terr_val = None
+        # ICICI Lombard: "Premium excluding Terrorism (`) : 948" with positive "Terrorism Premium (`) : 168"
+        m_ic_ex = re.search(r'Premium\s+excluding\s+Terrorism[^\d\n]{0,20}([\d,]+\.?\d*)', text, re.IGNORECASE)
+        m_ic_tp = re.search(r'Terrorism\s+Premium[^\d\n]{0,20}([\d,]+\.?\d*)', text, re.IGNORECASE)
+        if m_ic_ex and m_ic_tp:
+            try:
+                if float(m_ic_tp.group(1).replace(',', '')) > 0:
+                    _ex_terr_val = clean_amount(m_ic_ex.group(1))
+            except Exception:
+                pass
+        # Bajaj General: "Total Fire Premium 1484/-" with positive "Total Terrorism Premium 350/-"
+        if not _ex_terr_val:
+            m_bj_fp = re.search(r'Total\s+Fire\s+Premium[^\d\n]{0,20}([\d,]+\.?\d*)\s*/-', text, re.IGNORECASE)
+            m_bj_tp = re.search(r'Total\s+Terrorism\s+Premium[^\d\n]{0,20}([\d,]+\.?\d*)\s*/-', text, re.IGNORECASE)
+            if m_bj_fp and m_bj_tp:
+                try:
+                    if float(m_bj_tp.group(1).replace(',', '')) > 0:
+                        _ex_terr_val = clean_amount(m_bj_fp.group(1))
+                except Exception:
+                    pass
+        if _ex_terr_val:
+            comm_pre = _ex_terr_val
+            comm_rule = "SME Fire/Dwelling (Excl. Terrorism)"
 
     # For non-Motor products, vehicle fields are irrelevant
     portal_make = BLANK

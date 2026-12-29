@@ -1263,6 +1263,88 @@ def test_beta_v4_quote_vs_policy_zuno_and_benchmark():
     print("  ✓ Evening fixes, Quote vs Policy, Zuno 4W, Health Floater/0%-GST, Cheque OCR, Benchmark & Flask verified!")
 
 
+def test_p10_7_precision_fixes():
+    print("[13/13] Testing P10.7 precision fixes (Tata OD, SME excl-terrorism, Hero Honda, Bajaj 13113, HDFC CC, GoDigit mfg, ShriRam SFC 407)...")
+    from extract_policy_v2 import get_premiums, get_vehicle, extract_all
+    from unittest.mock import patch
+
+    # 1. Tata AIG 6-part format with Vehicle Inspection Charges / Total Others Premium (F) -> added to OD
+    tata_6p = (
+        "Tata AIG General Insurance Company Limited\n"
+        "Total Own Damage Premium (D) ₹ 3537.00\n"
+        "Total Liability Premium (A) ₹ 4291.00\n"
+        "Add: Vehicle Inspection Charges ₹ 450.00\n"
+        "Total Others Premium (F) ₹ 450.00\n"
+        "Net Premium ₹ 8277.00\n"
+        "Total Premium ₹ 9767.00\n"
+    )
+    tp = get_premiums(tata_6p, "Tata AIG General Insurance Company Limited")
+    assert tp["od"] == "3986" and tp["tp"] == "4291" and tp["net"] == "8277", f"Tata 6-part mismatch: {tp}"
+
+    # 2. SME Fire / Dwelling COMM PRE excludes positive Terrorism Premium (ICICI & Bajaj)
+    ic_fire = (
+        "ICICI Lombard General Insurance Company Limited\n"
+        "Policy No. 1021/123456/00/000\n"
+        "Standard Fire and Special Perils Policy\n"
+        "Premium excluding Terrorism (`) : 948\n"
+        "Terrorism Premium (`) : 168\n"
+        "Net Premium : 1116\n"
+        "Total Premium : 1317\n"
+    )
+    with patch("extract_policy_v2.extract_bbox_pages", return_value=[]), \
+         patch("extract_policy_v2.extract_text", return_value=ic_fire):
+        r_ic = extract_all("dummy_ic_fire.pdf")
+    assert r_ic["comm_pre"] == "948", f"Expected ICICI Fire comm_pre=948, got {r_ic['comm_pre']}"
+
+    bj_fire = (
+        "Bajaj General Insurance Company Limited\n"
+        "Flexi Commercial Property Guard\n"
+        "Standard Fire and Special Perils\n"
+        "Total Fire Premium 1484/-\n"
+        "Total Terrorism Premium 350/-\n"
+        "Net Premium 1834/-\n"
+        "Total Premium 2164/-\n"
+    )
+    with patch("extract_policy_v2.extract_bbox_pages", return_value=[]), \
+         patch("extract_policy_v2.extract_text", return_value=bj_fire):
+        r_bj = extract_all("dummy_bj_fire.pdf")
+    assert r_bj["comm_pre"] == "1484", f"Expected Bajaj Fire comm_pre=1484, got {r_bj['comm_pre']}"
+
+    ic_fire_zero = ic_fire.replace("Terrorism Premium (`) : 168", "Terrorism Premium (`) : 0").replace("Net Premium : 1116", "Net Premium : 948")
+    with patch("extract_policy_v2.extract_bbox_pages", return_value=[]), \
+         patch("extract_policy_v2.extract_text", return_value=ic_fire_zero):
+        r_ic0 = extract_all("dummy_ic_fire_0.pdf")
+    assert r_ic0["comm_pre"] == r_ic0["net_amount"], f"Zero-terrorism Fire must keep comm_pre==net: {r_ic0}"
+
+    # 3. HERO HONDA preserved (13337), bare HERO -> HERO MOTOCORP (13489)
+    mk_hh, _, _, _, _ = get_vehicle("Vehicle Make / Model HERO HONDA / SPLENDOR PLUS\n", "ICICI Lombard General Insurance Company Limited")
+    assert mk_hh == "HERO HONDA", f"Expected HERO HONDA, got {mk_hh}"
+    mk_h, _, _, _, _ = get_vehicle("Make / Model / Variant HERO / SPLENDOR / PLUS\n", "Tata AIG General Insurance Company Limited")
+    assert mk_h == "HERO MOTOCORP", f"Expected HERO MOTOCORP, got {mk_h}"
+
+    # 4. Bajaj 2W wrapped table (13113)
+    bj_wrap = "TWO-WHEELERPACKAGEPOLICYSCHEDULE\nME4JC446EA82 HONDA-AC- STD(109\n42864 TIVA CC)\n"
+    mk_bw, md_bw, _, _, _ = get_vehicle(bj_wrap, "Bajaj General Insurance Company Limited")
+    assert mk_bw == "HONDA" and md_bw == "ACTIVA", f"Expected HONDA/ACTIVA, got {mk_bw}/{md_bw}"
+
+    # 5. HDFC Ergo multiline Cubic Capacity (13126)
+    hd_txt = "Cubic Capacity     Customer Id 100511373428\n              1482 Seats 6\n"
+    _, _, _, cc_hd, _ = get_vehicle(hd_txt, "HDFC ERGO General Insurance Company Limited")
+    assert cc_hd == "1482", f"Expected CC=1482, got {cc_hd}"
+
+    # 6. Go Digit Year of Regn./ 2018/-- Mfg Year (13177)
+    dg_txt = "Year of Regn./ 2018/--\nManufacturing\n"
+    _, _, _, _, mfg_dg = get_vehicle(dg_txt, "Go Digit General Insurance Limited")
+    assert mfg_dg == "2018", f"Expected mfg=2018, got {mfg_dg}"
+
+    # 7. Shri Ram CV wrapped SFC 407 model (13509)
+    sr_txt = "TATA MOTORS - SFC HIGH DECK\n8206 & MAT455041D8D10560 407/31 EX TWIN BODY / DIESEL 2013\n"
+    _, md_sr, _, _, _ = get_vehicle(sr_txt, "Shriram General Insurance Company Limited")
+    assert md_sr == "SFC 407", f"Expected SFC 407, got {md_sr}"
+
+    print("  ✓ All 7 P10.7 precision extraction fixes verified!")
+
+
 if __name__ == "__main__":
     print("=" * 60)
     print("  RUNNING BETA v4 PRO ACCURACY & WORKFLOW TEST SUITE")
@@ -1281,6 +1363,7 @@ if __name__ == "__main__":
     test_old_vs_new_policy_mail_body_4w_rules_and_learning()
     test_mail_fuel_override_single_copy_and_shutdown_cleanup()
     test_beta_v4_quote_vs_policy_zuno_and_benchmark()
+    test_p10_7_precision_fixes()
     if orig_mtime is not None:
         assert os.path.getmtime(real_excel) == orig_mtime, "Tests must NEVER modify real data/AUTO_INWARD_SHEET.xlsx!"
-    print("\nALL 12 ACCURACY TEST SUITES PASSED!")
+    print("\nALL 13 ACCURACY TEST SUITES PASSED!")
