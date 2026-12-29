@@ -1450,6 +1450,11 @@ def get_vehicle(text, company, pages=None):
             m_t = re.search(r'3\.\s*Vehicle\s+Details:\s*([A-Z0-9\s&\.\-]+?)\s*/\s*([A-Z0-9\s&\.\-]+?)(?:\s*/|\n|$)', text_clean, re.IGNORECASE)
         if m_t:
             make = re.sub(r'\s+', ' ', m_t.group(1)).strip()
+            # Clip right-column "Hire Purchase / Hypothecation" bleed (13248: "HERO Hire Purchase" -> "HERO MOTOCORP")
+            make = re.sub(r'\s+Hire\s+Purchase.*$', '', make, flags=re.IGNORECASE).strip()
+            make = re.sub(r'\s*/\s*Hypothecation.*$', '', make, flags=re.IGNORECASE).strip()
+            if make.upper() == 'HERO' and re.search(r'MOTOCORP\s*/', text_clean, re.IGNORECASE):
+                make = 'HERO MOTOCORP'
             model = re.sub(r'\s*DATE\s+OF\s+REGISTRATION.*$', '', m_t.group(2), flags=re.I | re.S).strip()
             if model.upper() == 'I20': model = 'I 20'
 
@@ -1809,6 +1814,17 @@ def get_vehicle(text, company, pages=None):
         m_sr_yr = re.search(r'(?:DIESEL|PETROL|CNG)\s+(20[0-2]\d)\b', text, re.IGNORECASE)
         if m_sr_yr and mfg == PENDING:
             mfg = m_sr_yr.group(1)
+        # Shriram CV wrapped ATUL AUTO / ATUL SHAKTI / multi-line vehicle block (13122, 13169)
+        if make == PENDING and re.search(r'\bATUL\s+AUTO\b', text, re.IGNORECASE):
+            make = 'ATUL AUTO'
+        if model == PENDING:
+            m_sr_atul = re.search(r'\b(ATUL\s+SHAKTI\s+(?:PICKUP\s+BS\s*6|\d{3}|[A-Z0-9\s]{2,18}?))(?=\s{2,}|\n|/|$)', text, re.IGNORECASE)
+            if m_sr_atul:
+                model = re.sub(r'\s+', ' ', m_sr_atul.group(1)).strip().upper()
+        if mfg == PENDING:
+            m_sr_yr2 = re.search(r'(?:YEAR\s+OF\s+MFG|MFG\.?\s*YEAR)[^\d\n]{0,20}(199\d|20[0-2]\d)\b', text, re.IGNORECASE)
+            if m_sr_yr2:
+                mfg = m_sr_yr2.group(1)
         m_sr = re.search(r'([A-Z]+)\s*-\s*([A-Z0-9\s\.]+?)\s+(?:SEDAN|HATCHBACK|SUV|MUV|MPV|VAN|JEEP)?\s*/\s*(PETROL|DIESEL|CNG|LPG|ELECTRIC)\s+(\d{2,5})\s*/\s*\d+\s*/\s*(20\d{2}|19[5-9]\d)', text, re.IGNORECASE)
         if m_sr:
             if make == PENDING: make = m_sr.group(1).strip().upper()
@@ -2438,7 +2454,14 @@ def get_vehicle(text, company, pages=None):
                 model = "SCORPIO"
 
     if model != PENDING:
-        model = re.sub(r'^NEW\s+(CITY)\b', r'\1', model, flags=re.IGNORECASE).strip()
+        # Clean Universal Sompo partial make bleed ("MAHINDR XUV700 A &" -> "XUV700") and Bajaj ACNCB bleed
+        if 'universal sompo' in comp_lower:
+            model = re.sub(r'^(?:MAHINDR(?:A)?)\s+', '', model, flags=re.IGNORECASE).strip()
+            model = re.sub(r'\s+[A-Z]\s*&\s*$|\s*&\s*$', '', model).strip() or PENDING
+        if 'bajaj' in comp_lower and re.fullmatch(r'AC\s*NCB', model.strip(), flags=re.IGNORECASE):
+            model = PENDING
+        if model != PENDING:
+            model = re.sub(r'^NEW\s+(CITY)\b', r'\1', model, flags=re.IGNORECASE).strip()
         # Tata AIG table breaking fallback
         if "Date of Registration" in model or "Registration" in model:
             m = re.search(r'3\.\s*Vehicle\s+Details:\s*(.+?)(?:\n|$)', text)
@@ -2476,7 +2499,7 @@ def get_tw_type(text, model, fuel=""):
     electrics = {'iqube', 'chetak', 'ather', 'ola', 's1 pro', 'rv400', 'vida'}
     scooters = {'activa', 'dio', 'grazia', 'aviator', 'jupiter', 'ntorq', 'scooty', 'pep',
                 'pept', 'zest', 'access', 'burgman', 'avenis', 'pleasure', 'destini', 'maestro',
-                'fascino', 'ray', 'rayzr', 'aerox', 'wego', 'vespa', 'aprilia'}
+                'fascino', 'ray', 'rayzr', 'aerox', 'wego', 'vespa', 'aprilia', 'gusto'}
     bikes = {'splendor', 'passion', 'glamour', 'hf deluxe', 'cd deluxe', 'cd 110', 'shine', 'unicorn',
              'sp 125', 'sp125', 'livo', 'hornet', 'pulsar', 'platina', 'ct 100', 'ct100',
              'avenger', 'dominar', 'apache', 'raider', 'radeon', 'star city', 'sport',
@@ -2677,6 +2700,27 @@ _ENGINE_BLACKLIST = {
     'CHASSIS'
 }
 
+_ENGINE_EXTRA_REJECT = {
+    'SPECIAL', 'CONDITIONS', 'CORPORATE', 'IDENTIFICATION', 'NUMBER',
+    'DETAILS', 'POLICY', 'SCHEDULE', 'HYPOTHECATION', 'PREVIOUS', 'EXPIRING',
+}
+
+
+def _is_valid_engine_or_chassis(token):
+    t = re.sub(r'\s+', '', str(token or '')).upper()
+    if not t or len(t) < 5:
+        return False
+    if t in _ENGINE_BLACKLIST or t in _ENGINE_EXTRA_REJECT:
+        return False
+    if t.startswith(('POCMVGC', 'OG-', 'P/')):
+        return False
+    if not re.search(r'\d', t):
+        return False
+    if len(t) <= 8 and len(re.findall(r'\d', t)) < 3:
+        return False
+    return True
+
+
 def get_engine_chassis(text, company, pages=None):
     engine = PENDING; chassis = PENDING
     comp_low = (company or "").lower()
@@ -2788,19 +2832,46 @@ def get_engine_chassis(text, company, pages=None):
             if chassis == PENDING and m.group(2).upper() not in _ENGINE_BLACKLIST:
                 chassis = m.group(2).strip()
 
-    # Generic: any remaining "Engine No  <alphanumeric>"
+    # SBI CV: "B591803261J63546277 &\nMAT448148G3K23088" (13127)
+    if 'sbi' in comp_low and (engine == PENDING or chassis == PENDING):
+        m_sb_ec = re.search(r'\b([A-Z0-9]{5,25})\s*&\s*\n?\s*([A-Z0-9]{5,25})\b', text, re.IGNORECASE)
+        if m_sb_ec:
+            _e_c, _c_c = m_sb_ec.group(1).upper(), m_sb_ec.group(2).upper()
+            if engine == PENDING and _is_valid_engine_or_chassis(_e_c):
+                engine = _e_c
+            if chassis == PENDING and _is_valid_engine_or_chassis(_c_c):
+                chassis = _c_c
+
+    # Bajaj 2W wrapped chassis: "ME4JC446EA82\n42864" or "ME4JF50ALKW3\n15909" (13113, 13184)
+    if 'bajaj' in comp_low and chassis == PENDING:
+        m_bj_ch_w = re.search(r'\b(ME[A-Z0-9]{8,14})\s*\n(?:[^\n]*\n){0,1}\s*(?:[A-Z0-9]+\s+)?(\d{4,6})\b', text)
+        if m_bj_ch_w:
+            cand_bw = (m_bj_ch_w.group(1) + m_bj_ch_w.group(2)).upper()
+            if _is_valid_engine_or_chassis(cand_bw):
+                chassis = cand_bw
+
+    # Generic: any remaining labeled Engine No / Chassis No (supports short 5-25 char masked IDs)
     if engine == PENDING:
-        m = re.search(r'Engine\s*(?:No\.?|Number)\s*[:\-]?\s*([A-Z][A-Z0-9]{5,24})', text, re.IGNORECASE)
-        if m and m.group(1).upper() not in _ENGINE_BLACKLIST:
-            engine = m.group(1).strip()
+        m = re.search(r'Engine\s*(?:No\.?|Number)\s*[:\-]?\s*([A-Z0-9]{5,25})\b', text, re.IGNORECASE)
+        if m and _is_valid_engine_or_chassis(m.group(1)):
+            engine = m.group(1).strip().upper()
+    if chassis == PENDING:
+        m = re.search(r'Chassis\s*(?:No\.?|Number)\s*[:\-]?\s*([A-Z0-9]{5,25})\b', text, re.IGNORECASE)
+        if m and _is_valid_engine_or_chassis(m.group(1)):
+            chassis = m.group(1).strip().upper()
 
     if chassis == PENDING:
         # 17-char VIN
         vins = re.findall(r'\b([A-HJ-NPR-Z0-9]{17})\b', text)
         for v in vins:
-            if v.upper() not in _ENGINE_BLACKLIST:
+            if _is_valid_engine_or_chassis(v):
                 chassis = v
                 break
+
+    if engine != PENDING and not _is_valid_engine_or_chassis(engine):
+        engine = PENDING
+    if chassis != PENDING and not _is_valid_engine_or_chassis(chassis):
+        chassis = PENDING
 
     return engine, chassis
 
