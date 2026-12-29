@@ -334,5 +334,127 @@ def run_tests():
     print("  ALL 11 TEST SUITES PASSED SUCCESSFULLY!")
     print("==================================================")
 
+def test_audit_preflight_and_cloud_pack():
+    """Verify Pre-Flight 4-source matrix, local_pdf_dir jail, overrides, cloud_audit_pack/ & wave prompts."""
+    print("\n[Test 12] Testing /audit Pre-Flight 4-Source Engine, Local PDF Folder & Cloud Wave Pack...")
+    import shutil
+    import tempfile
+    import openpyxl
+    from unittest.mock import patch
+    from core import ai_audit_engine as ae
+
+    fake_home = tempfile.mkdtemp(prefix="ins_audit_pf_home_")
+    home_tmp = os.path.join(fake_home, "pdfs_dir")
+    os.makedirs(home_tmp, exist_ok=True)
+    data_tmp = tempfile.mkdtemp(prefix="ins_audit_data_test_")
+    run_id = "2099-12"
+    orig_data_dir = ae.AUDIT_DATA_DIR
+    orig_vault_dir = ae.DEFAULT_AUDIT_VAULT_DIR
+    orig_gmail_idx = ae.GMAIL_UID_INDEX_PATH
+    home_patcher = patch.dict(os.environ, {"HOME": fake_home})
+    home_patcher.start()
+    try:
+        ae.AUDIT_DATA_DIR = data_tmp
+        ae.DEFAULT_AUDIT_VAULT_DIR = os.path.join(data_tmp, "vault")
+        ae.GMAIL_UID_INDEX_PATH = os.path.join(data_tmp, "gmail_uid_index.json")
+        os.makedirs(ae._run_dir(run_id), exist_ok=True)
+
+        # 1. Reject paths outside ~
+        rejected = False
+        try:
+            ae.save_local_pdf_dir(run_id, "/etc")
+        except ValueError:
+            rejected = True
+        assert rejected, "save_local_pdf_dir must reject /etc outside ~"
+
+        # 2. Index nested PDFs under ~ temp dir
+        pdf_sub = os.path.join(home_tmp, "nested", "10001")
+        os.makedirs(pdf_sub, exist_ok=True)
+        for uid_p in ("10001", "10002", "10003", "10004"):
+            p_path = os.path.join(pdf_sub if uid_p == "10001" else home_tmp, f"{uid_p}_policy.pdf")
+            with open(p_path, "wb") as pf:
+                pf.write(b"%PDF-1.4\n%dummy\n")
+
+        # Temp Excel with 4 rows: 10001 (4/4), 10002 (missing gmail), 10003 (cancelled), 10004 (excluded date)
+        xl_path = os.path.join(ae._run_dir(run_id), "audit_excel.xlsx")
+        wb = openpyxl.Workbook()
+        ws = wb.active
+        ws.title = "MIS"
+        ws.append(["SR", "UNIQUE ID", "MONTH", "INWARD DATE", "PT", "SM", "CODE", "CLIENT", "INS COM"] + [""] * 29)
+        def _row(uid, inv_date, client, tot, net, tp, pol):
+            r = [""] * 38
+            r[1] = uid; r[3] = inv_date; r[7] = client; r[8] = "Go Digit"
+            r[10] = "Motor"; r[11] = "Motor - 4w Package"
+            r[27] = tot; r[28] = net; r[29] = tp; r[36] = pol
+            return r
+        ws.append(_row("10001", "10/12/2026", "Alice", 11800, 10000, 4000, "P10001"))
+        ws.append(_row("10002", "10/12/2026", "Bob", 5900, 5000, 2000, "P10002"))
+        ws.append(_row("10003", "10/12/2026", "Cancelled Client", 0, 0, 0, "P10003"))
+        ws.append(_row("10004", "28/12/2026", "Date Excluded", 1180, 1000, 500, "P10004"))
+        wb.save(xl_path)
+        wb.close()
+
+        ae._save_json_atomic(ae._portal_index_path(run_id), {
+            "10001": {"client_name": "Alice", "policy_no": "P10001"},
+            "10002": {"client_name": "Bob", "policy_no": "P10002"},
+            "99999": {"client_name": "Nov Spillover", "policy_no": "P99999"},
+        })
+        ae._save_json_atomic(ae.GMAIL_UID_INDEX_PATH, {
+            "10001": {"subject": "ALICE = TPA01 = FRESH", "link": "https://mail.google.com/mail/u/0/#inbox/1"},
+        })
+        ae.save_run_config(run_id, {"excel_path": xl_path})
+        scan_res = ae.save_local_pdf_dir(run_id, home_tmp)
+        assert scan_res["ok"] and scan_res["matched_excel_uids"] == 4, scan_res
+
+        # 3. Verify permutation buckets & defaults
+        pf = ae.get_preflight_alignment(run_id)
+        by_uid = {r["uid"]: r for r in pf["rows"]}
+        assert by_uid["10001"]["bucket"] == "READY_4_OF_4" and by_uid["10001"]["included"] is True
+        assert by_uid["10002"]["bucket"] == "MISSING_GMAIL" and by_uid["10002"]["included"] is True
+        assert by_uid["10003"]["bucket"] == "SPECIAL_CANCELLED" and by_uid["10003"]["included"] is False
+        assert by_uid["99999"]["bucket"] == "PORTAL_ONLY" and by_uid["99999"]["included"] is False
+
+        # 4. Persist overrides (excluded date + manual Gmail subject + skip_mail_check + included flip)
+        pf2 = ae.save_preflight_overrides(run_id, {
+            "excluded_dates": ["28/12/2026"],
+            "uid_overrides": {
+                "10002": {"manual_gmail_subject": "BOB = TPA02 = RENEWAL", "skip_mail_check": False},
+                "10003": {"included": False},
+            },
+        })
+        by_uid2 = {r["uid"]: r for r in pf2["rows"]}
+        assert by_uid2["10004"]["included"] is False and by_uid2["10004"]["is_date_excluded"] is True
+        assert by_uid2["10002"]["has_gmail"] is True and by_uid2["10002"]["manual_gmail_subject"] == "BOB = TPA02 = RENEWAL"
+
+        # 5. Build batches -> only 10001 & 10002 packed, MANUAL_OVERRIDE injected, cloud_audit_pack/ created
+        with patch("extract_policy_v2.extract_text", return_value="Dummy policy text " * 20), \
+             patch("extract_policy_v2.extract_all", return_value={"client_name": "Test", "net_amount": "1000"}):
+            bres = ae.build_ai_audit_batches(run_id, batch_size=10, excel_path=xl_path)
+        assert bres["total_selected"] == 2 and bres["cloud_pack_ready"] is True, bres
+        pack_dir = ae._cloud_pack_dir(run_id)
+        assert os.path.isfile(os.path.join(pack_dir, "clean_manifest.json"))
+        assert os.path.isfile(os.path.join(pack_dir, "AUDIT_RULES.md"))
+        b1 = ae._load_json(os.path.join(pack_dir, "batch_01.json"), {})
+        gm_by_uid = {p["uid"]: p["gmail"]["gmail_status"] for p in b1["policies"]}
+        assert gm_by_uid == {"10001": "FOUND", "10002": "MANUAL_OVERRIDE"}, gm_by_uid
+
+        # 6. Cloud Wave prompt embeds Drive URL, batch range, PDF = God, and no stale tolerances
+        drive = "https://drive.google.com/drive/folders/TEST_FOLDER_ID"
+        wp = ae.get_cloud_wave_prompt_text(run_id, drive_url=drive, total_waves=1, wave_index=1)
+        ptxt = wp["prompt_text"]
+        assert drive in ptxt and "batch_01.json" in ptxt and "PDF = God" in ptxt
+        assert "Bonus Discount" not in ptxt and "₹200" not in ptxt
+        print("  ✓ Pre-flight 4-source matrix, local_pdf_dir jail, overrides, cloud_audit_pack/ & wave prompt verified!")
+    finally:
+        home_patcher.stop()
+        ae.AUDIT_DATA_DIR = orig_data_dir
+        ae.DEFAULT_AUDIT_VAULT_DIR = orig_vault_dir
+        ae.GMAIL_UID_INDEX_PATH = orig_gmail_idx
+        ae._LOCAL_PDF_INDEX_CACHE.clear()
+        shutil.rmtree(fake_home, ignore_errors=True)
+        shutil.rmtree(data_tmp, ignore_errors=True)
+
+
 if __name__ == "__main__":
     run_tests()
+    test_audit_preflight_and_cloud_pack()

@@ -2,6 +2,11 @@
 
 *(Keep only the latest 10 entries; newest at top.)*
 
+## 2026-12-29 (28) — `/audit` Pre-Flight 4-Source Tweaker, Local PDF Folder & Cloud Wave Launcher (Phases 1–4)
+- **Fresh Audit Baseline (`memory/AUDIT_RULES.md`, `core/ai_audit_engine.py`):** Replaced stale suppression rules with the fresh Raw-Diff Baseline (`PDF = God`, Zero Silent Suppression, 4-Way Blame, Gmail Subject Hygiene) and stripped hardcoded tolerance lists from prompts.
+- **Pre-Flight, Local PDF Folder & Cloud Pack (`core/ai_audit_engine.py`, `routes/ai_audit_routes.py`):** Added `~`-jailed recursive `local_pdf_dir` lookup, 7-bucket 4-source alignment matrix with atomic overrides (`excluded_dates`, `included`, `manual_gmail_subject`, `skip_mail_check`), clean `cloud_audit_pack/` (`clean_manifest.json` + `AUDIT_RULES.md`), and `get_cloud_wave_prompt_text()`.
+- **UI & Tests (`templates/audit.html`, `static/js/audit_dashboard.js`, `test_system.py`):** Added Step 1 folder config, Step 2.5 Pre-Flight Tweaker card, Primary Cloud Gemini Wave Launcher (Antigravity Commander collapsed under `<details>`), script bump `?v=3.0`, and `[Test 12]` verifying all behaviors cleanly in isolated temp dirs.
+
 ## 2026-12-29 (27) — P10.8: Preserve 4W `CNG` Fuel for Excel (Portal Keeps `Petrol+CNG`)
 - **Extractor & Session Sync (`extract_policy_v2.py`, `core/session_manager.py`):** Kept `fuel = 'CNG'` for 4W CNG policies (`13735`, `13726`) instead of overwriting to `'Petrol'`, while preserving `portal_fuel = 'Petrol+CNG'` for MineInsu portal autofill.
 - **Tests (`test_accuracy.py`):** Added `test_p10_8_cng_fuel_preservation()` (`[14/14]`, 14/14 suites passed).
@@ -44,7 +49,3 @@
 ## 2026-12-28 (19) — Phase 07 (Wave B Finale): ICICI `Motor - PA` & `Family Shield` + Push #2
 - **ICICI `Motor - PA` (`extract_policy_v2.py`):** Added CPA Owner-Driver rule (`compulsory personal accident` / `cpa owner-driver` / `cpa (owner-driver)`) → `("Motor - PA", "Motor")` at the top of the ICICI block in `get_sub_product()`.
 - **`Family Shield` Individual vs Floater (`extract_policy_v2.py`):** Replaced bare `'family' in low` check with `\bfloater\b|\bfamily\s+floater\b`, returning `"Health - Indvidual"` (matching `static/js/constants.js`) for Individual policies.
-
-## 2026-12-28 (18) — Phase 06 (Wave B): Bajaj `GPG/PPG` & Schedule `Expiry` Anchor
-- **Sub-Product (`extract_policy_v2.py`):** Mapped `Global Personal Guard` and `Premium Personal Guard` to `("Health - PA - GPG / PPG", "Health")` in `get_sub_product()`.
-- **Expiry Anchor (`extract_policy_v2.py`):** Added Bajaj-specific schedule expiry matcher in `get_expiry()` stripping `previous policy` / `prev. policy` / `expiring` lines before reading `Expiry Date`.
