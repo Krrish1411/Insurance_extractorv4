@@ -2,6 +2,11 @@
 
 *(Keep only the latest 10 entries; newest at top.)*
 
+## 2026-12-29 (26) — P10.7.1 Micro-Fix: Tata Inspection-Only OD (`13717`) & Header `HERO` Make (`13489`)
+- **Tata AIG `Others (F)` Guard (`extract_policy_v2.py`):** Removed `Total Others Premium (F)` fallback so only `Vehicle Inspection Charges` is added to OD (`13503` stays `3987`, `13717` RSA ₹116 stays out of OD at `6848`).
+- **Hero Make Header Guard (`extract_policy_v2.py`):** Normalized `HERO HONDA` → `HERO MOTOCORP` when schedule header prints `Make / Model / Variant HERO` (`13489` → `HERO MOTOCORP`, `13337` stays `HERO HONDA`).
+- **Tests (`test_accuracy.py`):** Added both regression assertions inside `test_p10_7_precision_fixes()` (13/13 suites passed).
+
 ## 2026-12-29 (25) — P10.7 Precision Fixes: 7 Verified PDF Fixes + Regression Suite `[13/13]`
 - **Financial & COMM PRE (`extract_policy_v2.py`):** Added Tata AIG 6-part `Vehicle Inspection Charges` / `Total Others Premium (F)` to OD (`13503` → `3987`) and excluded positive Terrorism Premium from SME Fire/Dwelling `COMM PRE.` (`13147` `948`, `13372` `3138`, `13316` `1484`, `13719` `26573`).
 - **Vehicle Details (`extract_policy_v2.py`):** Preserved explicit `HERO HONDA` (`13337`) while bare `HERO` → `HERO MOTOCORP`, excluded doc title words + added 2–3 line wrapped Bajaj 2W `HONDA`/`ACTIVA` match (`13113`), added HDFC multiline `Cubic Capacity ... \n ... Seats` (`13126`), added Go Digit wrapped `Year of Regn./ ... 2018/--` (`13177`), and scanned after `&` for Shri Ram `SFC 407` (`13509`).
@@ -43,7 +48,3 @@
 ## 2026-12-28 (17) — Phase 05 (Wave B): `get_sum_insured()` 35L Typo, Hijack Fix & Bajaj WC/Marine
 - **Explicit Labels First (`extract_policy_v2.py`):** Added Bajaj Marine (`Sum proposed for Insurance`), Bajaj/Go Digit WC (`Total Declared wages`), and explicit `Total Sum Insured` / `Limit of Indemnity` / `Sum Insured Opted` / `Accidental Death Benefit` before hardcoded fallbacks.
 - **Typo & Fallback Order (`extract_policy_v2.py`):** Split `'35,00,000'` (`'3500000'`) from `'3,50,00,000'`/`'35000000'` (`'35000000'`) and moved the hardcoded amount list after `m_icici_si`.
-
-## 2026-12-28 (16) — Phase 04 (Wave A Finale): Oriental & Chola + Push #1
-- **Policy Numbers (`extract_policy_v2.py`):** Added Oriental (`Policy No. : ...`) and Cholamandalam (`Policy/Certificate Number: ...`) matches in `get_policy_no()` before the generic fallback.
-- **Oriental Health Premium (`extract_policy_v2.py`):** Added `Gross Premium : ...` fallback in `get_premiums()` setting `net` and `gross` when `net` is blank.
