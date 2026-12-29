@@ -219,7 +219,7 @@ def get_name(text, company, pages=None):
 
     # Oriental Health / Motor FIRST (before generic pages block so pages-mode never turns "PATEL PRADIP G." into Pending!)
     if 'oriental' in comp_low:
-        m_or = re.search(r'Insured\s+Name\s*:\s*([A-Za-z][A-Za-z \t\.]{2,55}?)(?=\s*\(GSTIN|\s{2,}|\n|$)', text, re.IGNORECASE)
+        m_or = re.search(r'Insured\s+Name\s*:?[ \t]+([A-Za-z][A-Za-z \t\.]{2,55}?)(?=\s*\(GSTIN|\s{2,}|\n|$)', text, re.IGNORECASE)
         if m_or:
             raw_or = re.sub(r'^(?:MR|MRS|MS|MISS|SMT|SHRI|DR|M/S)\.?\s*', '', m_or.group(1).strip(), flags=re.IGNORECASE).strip(' ,')
             if re.search(r'\s+[A-Z]\.$', raw_or):
@@ -2869,13 +2869,14 @@ def get_engine_chassis(text, company, pages=None):
 
     # SBI CV: both multi-line ("B591803261J63546277 &\nMAT448148G3K23088") and same-line ("RDLW02392 & RDLW02392")
     if 'sbi' in comp_low and (engine == PENDING or chassis == PENDING):
-        m_sb_ec = re.search(r'\b([A-Z0-9]{5,25})\s*&\s*\n?\s*([A-Z0-9]{5,25})\b', text, re.IGNORECASE)
-        if m_sb_ec:
+        for m_sb_ec in re.finditer(r'\b([A-Z0-9]{5,25})\s*&\s*\n?\s*([A-Z0-9]{5,25})\b', text, re.IGNORECASE):
             _e_c, _c_c = m_sb_ec.group(1).upper(), m_sb_ec.group(2).upper()
             if engine == PENDING and _is_valid_engine_or_chassis(_e_c):
                 engine = _e_c
             if chassis == PENDING and _is_valid_engine_or_chassis(_c_c):
                 chassis = _c_c
+            if engine != PENDING and chassis != PENDING:
+                break
 
     # Generic: any remaining labeled Engine No / Chassis No (supports short 5-25 char masked IDs)
     if engine == PENDING:
@@ -3942,12 +3943,15 @@ def get_premiums(text, company, pages=None, col_text=""):
                     return 0.0
                 return safe_float(m_x.group(1))
 
-            net_v = _gd_amt(r'Net\s+Premium\s*\([^\n]*\)\s*(?:`|₹|Rs\.?|INR)?\s*([\d,]+\.?\d*)')
-            if net_v <= 0:
-                m_gd_inv = re.search(r'IA\d+\s+\S+\s+([\d,]+\.\d{2})\s+[\d\.]+\s+[\d\.]+\s+[\d\.]+\s+[\d\.]+\s+[\d\.]+\s+([\d,]+\.\d{2})', text, re.IGNORECASE)
-                if m_gd_inv:
-                    net_v = safe_float(m_gd_inv.group(1))
+            net_v = _gd_amt(r'Net\s+(?:[A-Z]{1,3}\s+)?Premium\s*\([^\n]*\)\s*(?:`|₹|Rs\.?|INR)?\s*([\d,]+\.?\d*)')
             gross_v = _gd_amt(r'FINAL\s+PREMIUM\s*(?:`|₹|Rs\.?|INR)?\s*([\d,]+\.?\d*)')
+            if net_v <= 0 or gross_v <= 0:
+                m_gd_inv = re.search(r'\bIA\d{6,14}\s+\d{4}-\d{2}-\d{2}\s+([\d,]+\.\d{2})\s+[\d\.]+\s+[\d\.]+\s+[\d\.]+\s+[\d\.]+\s+[\d\.]+\s+([\d,]+\.\d{2})', text)
+                if m_gd_inv:
+                    if net_v <= 0:
+                        net_v = safe_float(m_gd_inv.group(1))
+                    if gross_v <= 0:
+                        gross_v = safe_float(m_gd_inv.group(2))
 
             # Section IV (Own Damage, already post-NCB — strip NCB discount line!) + IV(A) + IV(B)
             od_v = 0.0
@@ -4000,7 +4004,7 @@ def get_premiums(text, company, pages=None, col_text=""):
 
         if pages:
             r['gross'] = _last_amount_in_row(find_same_row_value_in_column(pages, r'(?:Final|Gross)\s+Premium\b', 0, 595)) or r['gross']
-            m_dg_net_exact = re.search(r'(?:^|\n)\s*Net\s+Premium\s*(?:\([`₹Rs\.\sINR]*\)|[:\-])?\s*(?:[A-Za-z0-9]{1,3}\s+){0,2}(?:INR|Rs\.?|₹|`)?\s*([\d,]+(?:\.\d{1,2})?)', text, re.IGNORECASE)
+            m_dg_net_exact = re.search(r'(?:^|\n)\s*Net\s+(?:[A-Z]{1,3}\s+)?Premium\s*(?:\([`₹Rs\.\sINR]*\)|[:\-])?\s*(?:[A-Za-z0-9]{1,3}\s+){0,2}(?:INR|Rs\.?|₹|`)?\s*([\d,]+\.\d{2})', text, re.IGNORECASE)
             if m_dg_net_exact:
                 r['net'] = clean_amount(m_dg_net_exact.group(1))
             if not r['net']:
@@ -4023,9 +4027,16 @@ def get_premiums(text, company, pages=None, col_text=""):
             if not od_m: od_m = re.search(r'Total\s+OD\s+Premium[^\d\n]{0,20}([\d,]+\.\d{2})', text, re.IGNORECASE)
             if od_m: r['od'] = clean_amount(od_m.group(1))
         if not r['net']:
-            m_dg_net_fb = re.search(r'\bNet\s+Premium\s*[:\-]?\s*(?:\([^\n\)]*\)\s*)?(?:INR|Rs\.?|₹|`)?\s*([\d,]+(?:\.\d{1,2})?)', text, re.IGNORECASE)
+            m_dg_net_fb = re.search(r'\bNet\s+(?:[A-Z]{1,3}\s+)?Premium\s*[:\-]?\s*(?:\([^\n\)]*\)\s*)?(?:INR|Rs\.?|₹|`)?\s*([\d,]+(?:\.\d{1,2})?)', text, re.IGNORECASE)
             if m_dg_net_fb:
                 r['net'] = clean_amount(m_dg_net_fb.group(1))
+        if not r['net'] or not r['gross']:
+            m_dg_inv = re.search(r'\bIA\d{6,14}\s+\d{4}-\d{2}-\d{2}\s+([\d,]+\.\d{2})\s+[\d\.]+\s+[\d\.]+\s+[\d\.]+\s+[\d\.]+\s+[\d\.]+\s+([\d,]+\.\d{2})', text)
+            if m_dg_inv:
+                if not r['net']:
+                    r['net'] = clean_amount(m_dg_inv.group(1))
+                if not r['gross']:
+                    r['gross'] = clean_amount(m_dg_inv.group(2))
         if not r['tp']:
             tp_m = re.search(r'Total\s+Act\s+Premium\s*\([^\)]*\)\s*(?:[A-Za-z]{1,3}\s+)?([\d,]+\.\d{2})', text, re.IGNORECASE)
             if not tp_m:
@@ -4033,6 +4044,9 @@ def get_premiums(text, company, pages=None, col_text=""):
             if not tp_m and not re.search(r'OWN\s+DAMAGE\s+PREMIUM\s*\[A\]', text, re.I):
                 tp_m = re.search(r'Basic\s+Third-Party[^\d\n]{0,30}([\d,]+\.\d{2})', text, re.IGNORECASE)
             if tp_m: r['tp'] = clean_amount(tp_m.group(1))
+        if r['net'] and not r['od'] and not re.search(r'OWN\s+DAMAGE\s+PREMIUM', text, re.I):
+            if not r['tp'] or safe_float(r['net']) > safe_float(r['tp']):
+                r['tp'] = r['net']
         if not r['net']:
             net_m = re.search(r'Net\s+Premium\s*(?:\(a\)\s*\+\s*\(b\)\s*\+\s*\(c\)\s*)?.*?(?:`|₹|Rs\.?|INR)\s*([\d,]+\.?\d{2})', src_col, re.IGNORECASE)
             if not net_m:
@@ -4112,14 +4126,14 @@ def get_premiums(text, company, pages=None, col_text=""):
             if m_d:
                 od_sum = safe_float(m_d.group(1)) + (safe_float(m_e.group(1)) if m_e else 0.0)
                 r['od'] = str(int(round(od_sum)))
-        # Tata AIG Health columnar table: "Loading (₹) Discounts (₹) Net Premium (₹) Tax, Duties And Cess Gross Premium (₹)\n0 13389.37 24648.63 - 24649" (13188)
+        # Tata AIG Health columnar table: "Loading (₹) Discounts (₹) Net Premium (₹) Tax, Duties And Cess Gross Premium (₹)\n...\n0 13389.37 24648.63 - 24649" (13188)
         m_ta_h_tbl = re.search(
-            r'Loading[^\n]*Net\s+Premium\s*\([^\)]*\)\s+Tax,\s*Duties\s+And\s+Cess\s+Gross\s+Premium\s*\([^\)]*\)[^\n]*\n(?:[ \t]*\n)?[ \t]*[\d,\.]+\s+[\d,\.]+\s+([\d,]+(?:\.\d{1,2})?)\s+(?:-|[\d,\.]+)\s+([\d,]+(?:\.\d{1,2})?)',
+            r'Loading[^\n]*Net\s+Premium\s*\([^\)]*\)\s+Tax,\s*Duties\s+And\s+Cess\s+Gross\s+Premium\s*\([^\)]*\)[^\n]*\n(?:[^\n]*\n){0,2}[ \t]*[\d,\.]+\s+[\d,\.]+\s+([\d,]+(?:\.\d{1,2})?)\s+(?:-|[\d,\.]+)\s+([\d,]+(?:\.\d{1,2})?)',
             text, re.IGNORECASE
         )
         if not m_ta_h_tbl:
             m_ta_h_tbl = re.search(
-                r'Net\s+Premium\s*\([^\)]*\)\s+Tax,\s*Duties\s+And\s+Cess\s+Gross\s+Premium\s*\([^\)]*\)[^\n]*\n(?:[ \t]*\n)?[^\n]*?([\d,]+\.\d{2})\s+(?:-|[\d,\.]+)\s+([\d,]+(?:\.\d{1,2})?)',
+                r'Net\s+Premium\s*\([^\)]*\)\s+Tax,\s*Duties\s+And\s+Cess\s+Gross\s+Premium\s*\([^\)]*\)[^\n]*\n(?:[^\n]*\n){0,2}[^\n]*?([\d,]+\.\d{2})\s+(?:-|[\d,\.]+)\s+([\d,]+(?:\.\d{1,2})?)',
                 text, re.IGNORECASE
             )
         if m_ta_h_tbl:

@@ -2,6 +2,13 @@
 
 *(Keep only the latest 10 entries; newest at top.)*
 
+## 2026-12-29 (31) — Wave 1 Micro-Patch: Final 4 Regex Fixes (`extract_policy_v2.py`, Pushed to `origin main`)
+- **Oriental Health `13220`:** Made colon optional after `Insured Name` (`:?[ \t]+`) so `clean_horizontal_text()` matches `PATEL PRADIP G.`.
+- **Tata AIG Health `13188`:** Allowed `(?:[^\n]*\n){0,2}` wrapped header lines in both `m_ta_h_tbl` Net/Gross patterns (`24649`/`24649`).
+- **Go Digit 2W SA TP `13221`:** Allowed optional 1–3 letter watermark token between `Net` and `Premium` (`Net TU Premium`), added `IA\d+` invoice-row fallback for Net (`1014`) & Gross (`1197`), and ensured standalone TP matches `tp = net`.
+- **SBI CV `13127` / `13180`:** Switched `&` engine/chassis matcher from `re.search()` to `re.finditer()` so earlier prose (`MAHINDRA & MAHINDRA`, `TERMS & CONDITIONS`) is skipped.
+- **Verification:** `py_compile`, 4/4 verbatim inline assertions, `test_accuracy.py` (14/14), and `test_system.py` (12/12) passed.
+
 ## 2026-12-29 (30) — Wave 1 Delta Fixes (Phases 1–3, Pushed to `origin main`)
 - **Phase 1 (`2bd690d`, `extract_policy_v2.py`):** Tata AIG Health `13188` columnar intermediary & Net/Gross table, `13205` insured-member SI (`1000000`), Go Digit 2W SA TP `13221` invoice-row Net/TP (`1014`), Tata AIG 4W `13239` top-anchored IDV (`447120`), and Oriental Health `13220` client name (`PATEL PRADIP G.`).
 - **Phase 2 (`5b26c14`, `extract_policy_v2.py`, `core/portal_vehicle_map.py`):** Added `X{5,}` masked-token guard + `_is_valid_engine_or_chassis()` sweep across `get_engine_chassis()`, fixed Tata AIG `13194` `Engine No. /Motor No. (For 49821` regex, added Kotak labeled engine/chassis, lowered Go Digit chassis min length to `5` (`13103`), moved Bajaj 2W 2-line wrapped chassis/engine (`13184`) ahead of generic fallbacks + added `m_bj_wrap` `ACTIVA`, widened SBI CV `&` to same-line, and added `("TAFE", "MF10351035DI")` → `("MASSEY FERGUSON", "MF 1035 DL")` (`13234`).
@@ -46,8 +53,3 @@
 - **Bajaj 2W Fuel/CC (`extract_policy_v2.py`):** Added `\b` boundary to `m_trans` fuel regex (stopped `2010\nElectrical` leak on `13113`, restoring `cc='109'`) and added safe 50–500 CC Petrol guard for ICE Bajaj 2W (`13113` → `Petrol`).
 - **Start/Expiry Dates (`extract_policy_v2.py`):** Added ICICI Health `Policy Start Date & Time` match (`13769` → `25/12/2026` start, `24/12/2027` expiry; prevents Stamp Duty `04-Sep-2028` leak) and allowed spaces around `/` in Cholamandalam `from ... to midnight on` (`13570` → `21/12/2026`–`20/12/2027`).
 - **Health Age (`extract_policy_v2.py`):** Added Tata AIG Health Card / `Insured Persons Details` (`13651` → `26`) and ICICI Health `DD-Mon-YYYY` member table eldest age (`13551` → `44`).
-
-## 2026-12-28 (21) — P10.5 Phase 1: Fix `13769`/`13580` Regressions, USGI Models, ICICI PA & Agency Names
-- **ICICI Sub-Product (`extract_policy_v2.py`):** Narrowed `accident suraksha` rule (so `13769` Elevate Family Floater is no longer hijacked), required Accidental Death / PTD / PPD on `4172/`/`Family Shield` for `Health - PA - Accedent Suraksha` (`13353`), and added `Elevate` (`\belevate(?:\b|_)`) Health Family/Individual match.
-- **USGI Models & VIN Stripping (`extract_policy_v2.py`):** Replaced VIN-prefix rejection with 9+ char alphanumeric VIN/engine/chassis token stripping in `m_us_md`, `_above`, and `_clean_mm` (fixes `13580` `SELTOS` incl. `G4FLLV09813`), added `Make / Model` slash regex, and added backwards wrapped-table lookback above the `GJ...` row (fixes `13330` `CARENS` and `13680` `EXTER`).
-- **Agency Names (`extract_policy_v2.py`):** Allowed 0–2 intermediate/blank lines for ICICI Health 2-line split (`13551`) and Go Digit SME Partner block (`13587`, `13751`, `13744`, horizontal `[ \t]+` only so `\nPartner Contact` cannot leak), and added ICICI `Agent / Broker / Intermediary Details` split-name match (`13353` → `JIGNESH KANTILAL PATEL`) with newline-safe fallback.
