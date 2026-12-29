@@ -330,11 +330,14 @@ def get_name(text, company, pages=None):
             if cand != PENDING and 'member id' not in cand.lower() and 'date of birth' not in cand.lower():
                 return cand
 
-    # Oriental Health: "Insured Name : ..."
+    # Oriental Health / Motor: preserve trailing single-letter initial (e.g. "PATEL PRADIP G.")
     if 'oriental' in comp_low:
-        m_or = re.search(r'Insured\s+Name\s*:\s*([A-Za-z][A-Za-z\s\.]{2,55}?)(?:\s*\(GSTIN|\s{3,}|\n|$)', text, re.IGNORECASE)
+        m_or = re.search(r'Insured\s+Name\s*:\s*([A-Za-z][A-Za-z \t\.]{2,55}?)(?=\s*\(GSTIN|\s{2,}|\n|$)', text, re.IGNORECASE)
         if m_or:
-            cand = _fix_name(m_or.group(1))
+            raw_or = re.sub(r'^(?:MR|MRS|MS|MISS|SMT|SHRI|DR|M/S)\.?\s*', '', m_or.group(1).strip(), flags=re.IGNORECASE).strip(' ,')
+            if re.search(r'\s+[A-Z]\.$', raw_or):
+                return raw_or
+            cand = _fix_name(raw_or)
             if cand != PENDING:
                 return cand
 
@@ -364,11 +367,32 @@ def get_name(text, company, pages=None):
             if cand != PENDING:
                 return cand
 
+    # Bajaj Motor: prefer unwrapped single-line "1. Proposer Name : ..." or "Dear ...," over wrapped box splits
+    if 'bajaj' in comp_low:
+        m_bj_prop = re.search(r'(?:1\.\s*)?Proposer\s+Name\s*:\s*([A-Z][A-Z \t\.]{3,65}?)(?:\s{2,}|\n|$)', text, re.IGNORECASE)
+        if m_bj_prop:
+            cand = _fix_name(m_bj_prop.group(1))
+            if cand != PENDING:
+                return cand
+        m_bj_dear = re.search(r'\bDear\s+([A-Z][A-Z \t\.]{3,65}?)\s*,', text, re.IGNORECASE)
+        if m_bj_dear:
+            cand = _fix_name(m_bj_dear.group(1))
+            if cand != PENDING and cand.lower() not in ('customer', 'valued customer', 'sir', 'madam'):
+                return cand
+
     # Shriram: "Insured's Code/ Name IN-49995951 / MR. NAME   GSTIN...\n SURNAME"
     if 'shri ram' in comp_low or 'shriram' in comp_low:
-        m_scv = re.search(r"Insured'?s?\s+Code/\s*Name\s+[A-Z0-9\-]+\s*/\s*(?:M/S\.?\s+)?([A-Za-z0-9][A-Za-z0-9\s\.\-&]{2,55}?)(?:\s{3,}|GSTIN|\n|$)", text, re.IGNORECASE)
+        m_scv = re.search(r"Insured'?s?\s+Code/\s*Name\s+[A-Z0-9\-]+\s*/\s*(?:M/S\.?\s+)?([A-Za-z0-9][A-Za-z0-9 \t\.\-&]{2,55}?)(?=\s{2,}GSTIN|\s+GSTIN|\n|$)", text, re.IGNORECASE)
         if m_scv:
-            cand = _fix_name(m_scv.group(1))
+            full_scv = m_scv.group(1).strip()
+            # Check immediately following line left-column segment (before 2+ spaces / GSTIN column) for wrapped surname (13122)
+            tail_txt = text[m_scv.end():]
+            m_nl = re.match(r'[^\n]*\n[ \t]*([A-Z][A-Z \t\.]{2,35}?)(?=\s{2,}|\n|$)', tail_txt)
+            if m_nl:
+                nxt_tok = m_nl.group(1).strip()
+                if nxt_tok and not re.search(r'\b(?:INSURED|ADDRESS|AHMEDABAD|GUJARAT|MAHESANA|MEHSANA|ROAD|SOCIETY|NAGAR|RALISANA|MAGANPRU|CKYC|PIN|MOB|EMAIL|GSTIN|UNREGISTERED|PO|AT)\b', nxt_tok, re.I):
+                    full_scv = f"{full_scv} {nxt_tok}"
+            cand = _fix_name(re.sub(r'\s+', ' ', full_scv).strip())
             if cand != PENDING:
                 return cand
         m = re.search(r"Insured'?s?\s+Code/\s*Name\s+(?:[A-Z]{1,4}-\d+\s*/\s*)?([A-Za-z][A-Za-z\s\.&]{3,55}?)(?:\s+GSTIN|\s{2,}|\n)([^\n]*\n\s*([A-Z][A-Z\s\.]{2,35}?)\s*(?:\n|Insured\s+Address))?", text, re.IGNORECASE)
@@ -398,10 +422,16 @@ def get_name(text, company, pages=None):
             cand = _fix_name(m.group(1))
             if cand != PENDING and cand.upper() not in ('TATA AIG', 'POLICY', 'SCHEDULE', 'ADDRESS', 'DETAILS'):
                 return cand
+        # 1b. "Hi MR. SACHINKUMAR DEVENDRAKUMAR MAKWANA" (avoids QR promo "Unlock" collision on 13132)
+        m_hi = re.search(r'\bHi\s+(?:MR|MRS|MS|MISS|SMT|SHRI|DR|M/S)\.?\s*([A-Z][A-Z \t\.]{4,65}?)(?:\n|,|!|Welcome|\s{2,}|$)', text_clean, re.IGNORECASE)
+        if m_hi:
+            cand_hi = _fix_name(m_hi.group(1))
+            if cand_hi != PENDING and 'unlock' not in cand_hi.lower() and cand_hi.upper() not in ('TATA AIG', 'POLICY', 'SCHEDULE', 'ADDRESS', 'DETAILS'):
+                return cand_hi
         m = re.search(r'(?:Insured|Proposer|Policyholder|Insured’s|Insureds)?\s*Name\s*(?::|Is)?\s*(?:Mrs\.?|Mr\.?|Ms\.?|M/S\.?|Dr\.?)?\s*([A-Z][A-Za-z0-9\s\.\-]{3,40}?)(?:\n|\s{3,}|Policy|Address|GSTIN|Client)', text_clean, re.IGNORECASE)
         if m:
             cand = _fix_name(m.group(1))
-            if cand != PENDING and cand.upper() not in ('TATA AIG', 'POLICY', 'SCHEDULE', 'ADDRESS', 'DETAILS'):
+            if cand != PENDING and 'unlock' not in cand.lower() and cand.upper() not in ('TATA AIG', 'POLICY', 'SCHEDULE', 'ADDRESS', 'DETAILS'):
                 return cand
 
         # 2. "Hi Mr. Hardikkumar Chauhan"
@@ -602,7 +632,7 @@ def _fix_name(s):
     if not s:
         return PENDING
     s = s.split('\n')[0].strip()
-    s = re.sub(r'^(?:MRS\.?|MR\.?|MS\.?|MISS\.?|DR\.?)\s+', '', s, flags=re.IGNORECASE).strip()
+    s = re.sub(r'^(?:MR|MRS|MS|MISS|SMT|SHRI|DR|M/S)\.?\s*', '', s, flags=re.IGNORECASE).strip()
     for pat in [r'\s+CC$', r'\s+KW$', r'\s+Mfg.*$', r'\s+Policy.*$',
                 r'\s+Unlock.*$', r'\s+Address.*$', r'\s+Email.*$',
                 r'\s+Contact.*$', r'\s+GSTIN.*$', r"\s+Insured'?s?\s+GST.*$",
@@ -4717,11 +4747,23 @@ def get_intermediary(text, company):
             cand = _guard_ag(m_gd_p.group(1))
             if cand: return cand
 
-    # Oriental, Future Generali, HDFC Health, Tata SME
+    # Oriental, Future Generali, HDFC Health, Tata SME/Health, Cholamandalam
     if 'oriental' in comp_lower:
-        m_or_ag = re.search(r'Agent/Broker\s*:\s*[A-Z0-9]{5,18}\s+([A-Za-z][A-Za-z\s\.]{2,50})', text, re.IGNORECASE)
+        m_or_ag = re.search(r'Agent/Broker\s*:\s*[A-Z0-9]{5,18}[ \t]+([A-Za-z][A-Za-z \t\.]{2,50})', text, re.IGNORECASE)
         if m_or_ag:
             cand = _guard_ag(m_or_ag.group(1))
+            if cand: return cand
+    if 'cholamandalam' in comp_lower:
+        m_ch_ag = re.search(
+            r'(?:Intermediary|Agent)\s+Name\s*:?[ \t]+([A-Z][A-Za-z\.]+(?:[ \t]+[A-Z][A-Za-z\.]+){1,5})(?:[ \t]*\n[ \t]*([A-Z][A-Za-z\.]{2,25})(?=[ \t]{2,}|[ \t]*[-–]|\n|$))?',
+            text, re.IGNORECASE
+        )
+        if m_ch_ag:
+            ch_nm = m_ch_ag.group(1).strip()
+            ch_ext = (m_ch_ag.group(2) or "").strip()
+            if ch_ext and not re.search(r'\b(?:code|agent|broker|address|mobile|email|contact|policy|period)\b', ch_ext, re.I):
+                ch_nm = f"{ch_nm} {ch_ext}"
+            cand = _guard_ag(ch_nm)
             if cand: return cand
     if 'future' in comp_lower:
         m_fg_ag = re.search(r'Intermediary\s+Name(?:\s*/\s*Code)?\s*:\s*([A-Za-z][A-Za-z\s\.]{2,50}?)(?:\s*[-–]\s*[A-Z0-9]|$)', text, re.IGNORECASE | re.MULTILINE)
@@ -4743,9 +4785,13 @@ def get_intermediary(text, company):
             cand = _guard_ag(m_hd_ag.group(1))
             if cand: return cand
     if 'tata' in comp_lower:
-        m_ta_ag = re.search(r'Agent/Broker\s+Name\s*[-–:]\s*([A-Za-z][A-Za-z\s\.]{2,50}?)(?:\s*[-–]\s*\d|$)', text, re.IGNORECASE | re.MULTILINE)
+        m_ta_ag = re.search(r'Agent/Broker\s+Name\s*[-–:]\s*([A-Za-z][A-Za-z \t\.]{2,50}?)(?:\s*[-–]\s*\d|$)', text, re.IGNORECASE | re.MULTILINE)
         if m_ta_ag:
             cand = _guard_ag(m_ta_ag.group(1))
+            if cand: return cand
+        m_ta_h_ag = re.search(r'(?:Intermediary|Producer|Agent)\s+Name\s*[:\-]?[ \t]+([A-Z][A-Za-z\.]+(?:[ \t]+[A-Z][A-Za-z\.]+){1,5})(?=[ \t]{2,}|\n|$)', text, re.IGNORECASE)
+        if m_ta_h_ag:
+            cand = _guard_ag(m_ta_h_ag.group(1))
             if cand: return cand
     if 'universal sompo' in comp_lower and re.search(r'COMPLETE\s+HEALTHCARE\s+INSURANCE', text, re.IGNORECASE):
         m_us_ag = re.search(r'Intermediary\s+Name\s*:\s*([A-Z][A-Z\s\.]{2,50}?)(?=\s{2,}|Marketing\s+Official|\n)', text)
@@ -4838,7 +4884,9 @@ _KNOWN_INTERMEDIARY_ALIASES = {
 def _fix_intermediary(s):
     if not s:
         return BLANK
-    s = s.strip().rstrip('.,')
+    s = re.split(r'[\r\n]+', str(s).strip())[0]
+    s = re.split(r"\b(?:Address|Agent(?:'s)?|Mobile\s+No|Email\s+ID|Contact\s+No)\b", s, flags=re.IGNORECASE)[0].strip(" :-\t")
+    s = s.rstrip('.,')
     s = re.sub(r'^(?:MRS\.?|MR\.?|MS\.?|DR\.?)\s+', '', s, flags=re.IGNORECASE).strip()
     s = re.sub(r'\s*[\(\[].*$', '', s).strip()
     if s.lower() in ('agent', 'broker', 'intermediary code', 'na', 'nil', ''):
