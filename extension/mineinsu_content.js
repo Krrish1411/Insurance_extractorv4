@@ -461,7 +461,7 @@
       // Progressive dynamic typing: type first short query -> if 1 match, pick it; else narrow or pick final match
       selBtn.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
       selBtn.click();
-      await wait(160);
+      await wait(180);
 
       const getVisibleChoices = () =>
         Array.from(
@@ -472,35 +472,55 @@
           return txt && txt !== "-select-" && !txt.includes("searching") && !txt.includes("no results");
         });
 
-      const queries = Array.isArray(searchText)
-        ? searchText.filter(Boolean)
-        : [searchText || (directOpt ? directOpt.textContent.trim().slice(0, 22) : candList[0])];
+      // Read visible choices immediately BEFORE checking for .select2-search__field
+      // (short Select2 dropdowns with minimumResultsForSearch: Infinity have no search box)
+      let choices = getVisibleChoices();
+      const searchBoxInit = document.querySelector(".select2-container--open .select2-search__field");
 
-      let choices = [];
-      for (const q of queries) {
-        const searchBox = document.querySelector(".select2-container--open .select2-search__field");
-        if (!searchBox) break;
-        searchBox.focus();
-        searchBox.value = q;
-        searchBox.dispatchEvent(new Event("input", { bubbles: true }));
-        searchBox.dispatchEvent(new KeyboardEvent("keyup", { bubbles: true }));
-        await wait(320);
-
-        choices = getVisibleChoices();
-        if (choices.length === 1) {
-          const singleSc = scoreOptionMatch(choices[0].textContent || "", "", candList);
-          if (minScore <= 35 || singleSc >= minScore) {
-            bestLi = choices[0];
-            break;
+      if (searchBoxInit) {
+        const rawQueries = [
+          directOpt ? directOpt.textContent.trim() : "",
+          ...(Array.isArray(searchText) ? searchText : [searchText]),
+          ...candList
+        ];
+        const queries = [];
+        const seenQ = new Set();
+        for (const rq of rawQueries) {
+          const t = String(rq || "").trim();
+          const k = t.toLowerCase();
+          if (t && !seenQ.has(k)) {
+            seenQ.add(k);
+            queries.push(t);
           }
         }
-        // Check if narrowing further by non-Life General Insurance choices gives 1 match
-        const giOnly = choices.filter((li) => !li.textContent.toLowerCase().includes("life"));
-        if (giOnly.length === 1) {
-          const giSc = scoreOptionMatch(giOnly[0].textContent || "", "", candList);
-          if (minScore <= 35 || giSc >= minScore) {
-            bestLi = giOnly[0];
-            break;
+
+        for (const q of queries) {
+          const searchBox = document.querySelector(".select2-container--open .select2-search__field");
+          if (!searchBox) break;
+          searchBox.focus();
+          searchBox.value = q;
+          searchBox.dispatchEvent(new Event("input", { bubbles: true }));
+          searchBox.dispatchEvent(new KeyboardEvent("keyup", { bubbles: true }));
+          await wait(260);
+
+          const found = getVisibleChoices();
+          if (found.length === 0) continue;
+          choices = found;
+          if (choices.length === 1) {
+            const singleSc = scoreOptionMatch(choices[0].textContent || "", "", candList);
+            if (minScore <= 35 || singleSc >= minScore) {
+              bestLi = choices[0];
+              break;
+            }
+          }
+          // Check if narrowing further by non-Life General Insurance choices gives 1 match
+          const giOnly = choices.filter((li) => !li.textContent.toLowerCase().includes("life"));
+          if (giOnly.length === 1) {
+            const giSc = scoreOptionMatch(giOnly[0].textContent || "", "", candList);
+            if (minScore <= 35 || giSc >= minScore) {
+              bestLi = giOnly[0];
+              break;
+            }
           }
         }
       }
@@ -828,14 +848,27 @@
       }
       if (prod === "Health") {
         const memCount = Array.isArray(f.health_members) ? f.health_members.length : 0;
-        const isFloater = memCount === 1 ? false : (memCount > 1 || (memCount === 0 && (sub.includes("family") || sub.includes("floater"))));
+        const explicitInd = sub.includes("individual") || sub.includes("indvidual");
+        const explicitFam = sub.includes("family") || sub.includes("floater");
+        let isFloater;
+        if (explicitInd && memCount <= 1) {
+          isFloater = false;
+        } else if (memCount > 1) {
+          isFloater = true;
+        } else if (memCount === 1) {
+          isFloater = false;
+        } else {
+          isFloater = explicitFam;
+        }
         const isTravel = sub.includes("travel");
         const defaultSub = isTravel
           ? (isFloater ? "Floater" : "Individual")
-          : (isFloater ? "Family Floater" : "Family Individual");
-        const subType = memCount === 1
-          ? (isTravel ? "Individual" : "Family Individual")
-          : (pm.insurance_sub_type || defaultSub);
+          : (isFloater ? "Family Floater" : "Individual");
+        const pmSub = String(pm.insurance_sub_type || "").trim();
+        const pmMatchesIntent = pmSub && (
+          isFloater ? /floater|family/i.test(pmSub) && !/individual/i.test(pmSub) : /individual/i.test(pmSub)
+        );
+        const subType = pmMatchesIntent ? pmSub : defaultSub;
         if (sub.includes("travel")) {
           return {
             insuranceType: pm.insurance_type || "Travel Insurance",
@@ -1434,23 +1467,74 @@
     const baCtrl = findFieldByLabel(["BA Name"], "select,input");
     if (await selectDropdownSmart(baCtrl, activeCase.tpa_code, activeCase.tpa_code)) count++;
 
+    // Helper: wait cleanly (without mutating .value prematurely) & select Health Insurance Sub Type
+    const subTypeLabels = ["Insurance Sub Type", "Sub Type", "Policy Sub Type", "Plan Type", "Cover Type"];
+    const getSubTypeSelectedText = (sel) => {
+      if (!sel || sel.selectedIndex < 0) return "";
+      return String(sel.options[sel.selectedIndex]?.textContent || "").trim();
+    };
+    const isUnselectedSubTypeText = (txt) => {
+      const t = String(txt || "").trim().toLowerCase();
+      return !t || t === "-select-" || t === "select" || t.startsWith("--select") || t.includes("select ");
+    };
+    const hasMatchingSubOption = (sel, candidates) => {
+      if (!sel || !sel.options) return false;
+      for (const opt of sel.options) {
+        const txt = String(opt.textContent || "").trim();
+        if (isUnselectedSubTypeText(txt)) continue;
+        if (scoreOptionMatch(txt, opt.value || "", candidates) >= 35) return true;
+      }
+      return false;
+    };
+    const isSubTypeControlVisible = (sel) => {
+      if (!sel) return false;
+      if (isVisible(sel)) return true;
+      const s2 = sel.nextElementSibling?.classList?.contains("select2")
+        ? sel.nextElementSibling
+        : sel.parentElement?.querySelector(".select2-container");
+      return Boolean(s2 && isVisible(s2));
+    };
+    const pickHealthSubType = async (subTypeValue) => {
+      const wantIndividual = /individual/i.test(String(subTypeValue || ""));
+      const subCandidates = wantIndividual
+        ? ["Individual", "Family Individual", "Single"]
+        : ["Family Floater", "Floater", "Family"];
+      const subSearchQueries = wantIndividual
+        ? ["Individual", "Family Individual"]
+        : ["Family Floater", "Floater"];
+      const matchesIntent = (txt) => {
+        if (isUnselectedSubTypeText(txt)) return false;
+        return wantIndividual
+          ? /individual|single/i.test(txt)
+          : /floater|family/i.test(txt) && !/individual/i.test(txt);
+      };
+
+      let subSel = findFieldByLabel(subTypeLabels, "select");
+      for (let i = 0; i < 24; i++) {
+        subSel = findFieldByLabel(subTypeLabels, "select");
+        if (subSel && isSubTypeControlVisible(subSel) && hasMatchingSubOption(subSel, subCandidates)) break;
+        await wait(180);
+      }
+      if (!subSel || !hasMatchingSubOption(subSel, subCandidates)) return false;
+
+      let ok = await selectDropdownSmart(subSel, subCandidates, subSearchQueries, 35);
+      let curText = getSubTypeSelectedText(subSel);
+      if (!matchesIntent(curText)) {
+        await wait(300);
+        subSel = findFieldByLabel(subTypeLabels, "select") || subSel;
+        ok = await selectDropdownSmart(subSel, subCandidates, subSearchQueries, 35);
+        curText = getSubTypeSelectedText(subSel);
+      }
+      return Boolean(ok && matchesIntent(curText));
+    };
+
     // 4. Insurance Type & Product Name (2W/4W auto rules + learned map fallback)
     const insTypeSel = findFieldByLabel(["Insurance Type"], "select");
     const prodRule = resolvePortalProductRule(activeCase);
     if (prodRule.insuranceType && insTypeSel) {
       if (await selectDropdownSmart(insTypeSel, prodRule.insuranceType, prodRule.insuranceType)) count++;
       if (prodRule.insuranceSubType) {
-        const subCandidates =
-          prodRule.insuranceSubType === "Family Individual"
-            ? ["Family Individual", "Individual"]
-            : ["Family Floater", "Floater"];
-        let subSel = findFieldByLabel(["Insurance Sub Type", "Sub Type"], "select");
-        for (let i = 0; i < 12; i++) {
-          await wait(160);
-          subSel = findFieldByLabel(["Insurance Sub Type", "Sub Type"], "select");
-          if (subSel && selectOptionFuzzy(subSel, subCandidates)) break;
-        }
-        if (subSel && (await selectDropdownSmart(subSel, subCandidates, prodRule.insuranceSubType))) count++;
+        if (await pickHealthSubType(prodRule.insuranceSubType)) count++;
       }
       if (prodRule.productName) {
         // Wait dynamically for Product Name options to load after Insurance Type changes
@@ -1465,29 +1549,49 @@
       // Health/Travel: allow portal tax/GST mode to settle BEFORE filling premiums (prevents false 18% GST)
       if (prodRule.isHealthOrTravel) {
         await wait(450);
+        // Post-Product Name re-verification guard: MineInsu sometimes resets Insurance Sub Type back to -Select-
+        if (prodRule.insuranceSubType) {
+          const recheckSubSel = findFieldByLabel(subTypeLabels, "select");
+          if (recheckSubSel && isUnselectedSubTypeText(getSubTypeSelectedText(recheckSubSel))) {
+            await pickHealthSubType(prodRule.insuranceSubType);
+            await wait(250);
+          }
+        }
       }
     }
 
     // Always bind Product learner for Commercial/Health/SME manual selections
     const prodSelBound = findFieldByLabel(["Product Name"], "select");
+    const subSelBound = findFieldByLabel(subTypeLabels, "select");
+    const savePortalMappingFromDom = () => {
+      const itText = insTypeSel?.options?.[insTypeSel.selectedIndex]?.textContent?.trim() || "";
+      const pnText = prodSelBound?.options?.[prodSelBound.selectedIndex]?.textContent?.trim() || "";
+      const curSubSel = findFieldByLabel(subTypeLabels, "select") || subSelBound;
+      const stText = getSubTypeSelectedText(curSubSel);
+      if (itText && pnText && !pnText.toLowerCase().includes("select")) {
+        const payload = {
+          ins_com: f.ins_com,
+          prod: f.prod,
+          sub_product: f.sub_product,
+          insurance_type: itText,
+          product_name: pnText
+        };
+        if (stText && !isUnselectedSubTypeText(stText)) {
+          payload.insurance_sub_type = stText;
+        }
+        safeSendMessage({
+          type: "SAVE_PORTAL_MAPPING",
+          payload
+        });
+      }
+    };
     if (insTypeSel && prodSelBound && !prodSelBound.dataset.insBound) {
       prodSelBound.dataset.insBound = "1";
-      prodSelBound.addEventListener("change", () => {
-        const itText = insTypeSel.options[insTypeSel.selectedIndex]?.textContent?.trim() || "";
-        const pnText = prodSelBound.options[prodSelBound.selectedIndex]?.textContent?.trim() || "";
-        if (itText && pnText && !pnText.toLowerCase().includes("select")) {
-          safeSendMessage({
-            type: "SAVE_PORTAL_MAPPING",
-            payload: {
-              ins_com: f.ins_com,
-              prod: f.prod,
-              sub_product: f.sub_product,
-              insurance_type: itText,
-              product_name: pnText
-            }
-          });
-        }
-      });
+      prodSelBound.addEventListener("change", savePortalMappingFromDom);
+    }
+    if (insTypeSel && subSelBound && !subSelBound.dataset.insSubBound) {
+      subSelBound.dataset.insSubBound = "1";
+      subSelBound.addEventListener("change", savePortalMappingFromDom);
     }
 
     // 5. Indian DD-MMM-YYYY Dates (set Login Date, then Period From, wait, then Period To — and re-verify!)

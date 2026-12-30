@@ -2,6 +2,11 @@
 
 *(Keep only the latest 10 entries; newest at top.)*
 
+## 2026-12-30 (37) — MineInsu Health `Family Floater` / `Individual` Select2 Fix (`extension/mineinsu_content.js`)
+- **Select2 No-Search-Box & Fallback Queries:** Updated `selectDropdownSmart()` to read `getVisibleChoices()` immediately before checking `.select2-search__field` (fixes short 2–3 option Select2 dropdowns with `minimumResultsForSearch: Infinity`), build deduplicated queries (`directOpt`, `searchText`, `candList`), and continue past 0-result queries.
+- **Health Intent & Re-Verify Guard:** Hardened `resolvePortalProductRule()` Health Floater vs Individual detection (validating `pm.insurance_sub_type` matches intent), replaced the inverted `=== "Family Individual"` ternary with `pickHealthSubType()` using `/individual/i.test(...)`, clean `24 × 180ms` polling without premature mutation, retry if unselected, and post-`Product Name` reset re-verification guard.
+- **Learner Upgrade:** Included `insurance_sub_type` in `SAVE_PORTAL_MAPPING` when the user manually selects `Product Name` or `Insurance Sub Type`.
+
 ## 2026-12-29 (36) — Wave 4 Final Surgical Fixes (`extract_policy_v2.py`, Pushed to `origin main`)
 - **Royal Sundaram `Car Shield` (`13816`, `13834`):** Added `TOTAL PREMIUM (Sec -IV)` / `NET PREMIUM (Sec I...IV)` (with `[^\n]*?` for nested `III(I)`) / `TOTAL PREMIUM PAYABLE` + `tp = net - od` and explicit `get_sub_product()` `Motor - 4w Package` rule.
 - **ICICI, USGI, Shriram, Zuno & Go Digit:** Added ICICI Health `10\d{10}` `policy_no` before `1000\d{8}` (`13761`), ICICI space-split 17-char VIN (`13798`), USGI inline-engine + L-1/L+1 wrapped chassis (`13735`), Shriram inline `& chassis` (`13797`), Zuno explicit labeled `Engine`/`Chassis` before merged table cells (`13805`), and Go Digit `len(chassis) == 16` guard (`13361` → `MBHCZCB3SMM924886`).
@@ -51,7 +56,3 @@
 - **Fresh Audit Baseline (`memory/AUDIT_RULES.md`, `core/ai_audit_engine.py`):** Replaced stale suppression rules with the fresh Raw-Diff Baseline (`PDF = God`, Zero Silent Suppression, 4-Way Blame, Gmail Subject Hygiene) and stripped hardcoded tolerance lists from prompts.
 - **Pre-Flight, Local PDF Folder & Cloud Pack (`core/ai_audit_engine.py`, `routes/ai_audit_routes.py`):** Added `~`-jailed recursive `local_pdf_dir` lookup, 7-bucket 4-source alignment matrix with atomic overrides (`excluded_dates`, `included`, `manual_gmail_subject`, `skip_mail_check`), clean `cloud_audit_pack/` (`clean_manifest.json` + `AUDIT_RULES.md`), and `get_cloud_wave_prompt_text()`.
 - **UI & Tests (`templates/audit.html`, `static/js/audit_dashboard.js`, `test_system.py`):** Added Step 1 folder config, Step 2.5 Pre-Flight Tweaker card, Primary Cloud Gemini Wave Launcher (Antigravity Commander collapsed under `<details>`), script bump `?v=3.0`, and `[Test 12]` verifying all behaviors cleanly in isolated temp dirs.
-
-## 2026-12-29 (27) — P10.8: Preserve 4W `CNG` Fuel for Excel (Portal Keeps `Petrol+CNG`)
-- **Extractor & Session Sync (`extract_policy_v2.py`, `core/session_manager.py`):** Kept `fuel = 'CNG'` for 4W CNG policies (`13735`, `13726`) instead of overwriting to `'Petrol'`, while preserving `portal_fuel = 'Petrol+CNG'` for MineInsu portal autofill.
-- **Tests (`test_accuracy.py`):** Added `test_p10_8_cng_fuel_preservation()` (`[14/14]`, 14/14 suites passed).
